@@ -6,6 +6,8 @@
 #include <atomic>
 #include <cstdlib>
 #include <mutex>
+#include <string>
+#include <thread>
 #include <unordered_map>
 
 #include "larp/core/log.h"
@@ -33,8 +35,16 @@ constexpr std::array<std::string_view, 9> kNames = {
 };
 constexpr usize kClose = 0;
 
-// The DLL's own address of each wrapped export (0 until bound).
+// The DLL's own address of each wrapped export (0 until bound, and again
+// once that DLL is forgotten).
 std::array<std::atomic<uptr>, 9> g_originals{};
+// The Bink DLL the wrappers forward to: the first one a wrapped export is
+// bound from, by the name it is imported as. Every export of another Bink
+// DLL is bound to that DLL itself, so the wrappers never mix two DLLs.
+std::mutex g_owner_mu;
+std::string g_owner;
+// Wrapper calls running now (`forget` waits for none before the DLL goes).
+std::atomic<usize> g_in_flight{0};
 // The `Mode` the wrappers were bound with.
 std::atomic<u8> g_mode{static_cast<u8>(Mode::Off)};
 // Whether the first movie has been looked at (`Mode::Intro`).
@@ -76,18 +86,29 @@ std::string_view mode_name(Mode mode) noexcept {
 }
 
 uptr forward(usize i, Movie* movie, uptr a, uptr b, uptr c) {
-  const uptr address = g_originals[i].load(std::memory_order_acquire);
+  const uptr address = g_originals[i].load(std::memory_order_seq_cst);
+  // Forgotten (its DLL failed to load and is gone): nothing to call.
+  if (address == 0) return 0;
   const auto original = reinterpret_cast<detail::Export>(address);
   return original(movie, a, b, c);
 }
 
+// Counts a wrapper call while it runs.
+struct InFlight {
+  InFlight() noexcept { g_in_flight.fetch_add(1, std::memory_order_seq_cst); }
+  ~InFlight() { g_in_flight.fetch_sub(1, std::memory_order_seq_cst); }
+  InFlight(const InFlight&) = delete;
+  InFlight& operator=(const InFlight&) = delete;
+};
+
 // Whether `movie` is skipped, deciding it the first time; a skipped movie is
-// (kept) on its last frame.
+// (kept) on its last frame. The movie's fields are read and written under
+// the lock, as the Rust holds its guard to the end.
 bool skipped(Movie* movie) {
   if (movie == nullptr) return false;
   bool skip = false;
+  std::lock_guard lock(g_movies_mu);
   {
-    std::lock_guard lock(g_movies_mu);
     const uptr key = reinterpret_cast<uptr>(movie);
     if (const auto it = g_movies.find(key); it != g_movies.end()) {
       skip = it->second;
@@ -118,6 +139,7 @@ bool skipped(Movie* movie) {
 }
 
 uptr close_wrapper(Movie* movie, uptr a, uptr b, uptr c) {
+  const InFlight counted;
   {
     std::lock_guard lock(g_movies_mu);
     g_movies.erase(reinterpret_cast<uptr>(movie));
@@ -127,6 +149,7 @@ uptr close_wrapper(Movie* movie, uptr a, uptr b, uptr c) {
 
 template <usize Index, uptr SkippedResult>
 uptr movie_wrapper(Movie* movie, uptr a, uptr b, uptr c) {
+  const InFlight counted;
   if (skipped(movie)) return SkippedResult;
   return forward(Index, movie, a, b, c);
 }
@@ -186,18 +209,34 @@ uptr wrap_with(Mode mode, std::string_view dll, std::string_view name, uptr addr
     }
   }
   if (index == kNames.size()) return address;
-  // One Bink DLL: the wrappers call the first one's exports.
-  uptr expected = 0;
-  if (!g_originals[index].compare_exchange_strong(expected, address, std::memory_order_acq_rel,
-                                                  std::memory_order_acquire) &&
-      expected != address) {
+  // One Bink DLL: the wrappers call the first one's exports, and only its.
+  std::lock_guard lock(g_owner_mu);
+  if (g_owner.empty()) {
+    g_owner = std::string(dll);
+  } else if (!eq_ascii_ci(g_owner, dll)) {
     LARP_LOG(Warn, "larp_hle::modules::bink", "a second Bink DLL: its movies are not skipped", log_arg("dll", dll),
              log_arg("name", name));
     return address;
   }
+  const uptr bound = g_originals[index].load(std::memory_order_seq_cst);
+  if (bound != 0 && bound != address) {
+    // The loader maps one image of a name at a time, and `forget` lets go of
+    // one that is gone, so this is not expected; its own export is safe.
+    LARP_LOG(Warn, "larp_hle::modules::bink", "a second copy of the Bink DLL: its movies are not skipped",
+             log_arg("dll", dll), log_arg("name", name));
+    return address;
+  }
+  g_originals[index].store(address, std::memory_order_seq_cst);
   g_mode.store(static_cast<u8>(mode), std::memory_order_relaxed);
   return reinterpret_cast<uptr>(kWrappers[index]);
 }
+
+std::string owner() {
+  std::lock_guard lock(g_owner_mu);
+  return g_owner;
+}
+
+usize in_flight() noexcept { return g_in_flight.load(std::memory_order_seq_cst); }
 
 void reset_first_seen() noexcept { g_first_seen.store(false, std::memory_order_relaxed); }
 
@@ -207,6 +246,10 @@ usize active_movie_count() {
 }
 
 void reset_for_test() {
+  {
+    std::lock_guard lock(g_owner_mu);
+    g_owner.clear();
+  }
   for (auto& orig : g_originals) orig.store(0, std::memory_order_release);
   g_mode.store(static_cast<u8>(Mode::Off), std::memory_order_relaxed);
   g_first_seen.store(false, std::memory_order_relaxed);
@@ -216,7 +259,9 @@ void reset_for_test() {
 
 }  // namespace detail
 
-uptr wrap(std::string_view dll, std::string_view name, uptr address) {
+namespace {
+
+Mode env_mode() {
   static std::once_flag once;
   static Mode from_env = Mode::Off;
   std::call_once(once, [] {
@@ -225,13 +270,36 @@ uptr wrap(std::string_view dll, std::string_view name, uptr address) {
       LARP_LOG(Info, "larp_hle::modules::bink", "Bink movies are skipped", log_arg("mode", mode_name(from_env)));
     }
   });
-  return detail::wrap_with(from_env, dll, name, address);
+  return from_env;
+}
+
+}  // namespace
+
+uptr wrap(std::string_view dll, std::string_view name, uptr address) {
+  return detail::wrap_with(env_mode(), dll, name, address);
+}
+
+void forget(std::string_view dll) {
+  {
+    std::lock_guard lock(g_owner_mu);
+    if (g_owner.empty() || !eq_ascii_ci(g_owner, dll)) return;
+    g_owner.clear();
+    // A wrapper that starts from now on finds no export to call.
+    for (auto& orig : g_originals) orig.store(0, std::memory_order_seq_cst);
+  }
+  // One that started before may still be in the DLL: it goes first.
+  while (g_in_flight.load(std::memory_order_seq_cst) != 0) std::this_thread::yield();
+  // Its movies were that DLL's.
+  std::lock_guard lock(g_movies_mu);
+  g_movies.clear();
+  LARP_LOG(Info, "larp_hle::modules::bink", "the Bink DLL is gone: its exports are let go", log_arg("dll", dll));
 }
 
 ::larp::resolve::Resolution SkipMovies::resolve(std::string_view dll, const pe::ImportSymbol& symbol) const {
   const ::larp::resolve::Resolution found = inner_.resolve(dll, symbol);
   if (found.found && found.provenance == ::larp::resolve::Provenance::Title && !symbol.by_ordinal) {
-    return ::larp::resolve::Resolution::Found(wrap(dll, symbol.name, found.address),
+    const Mode mode = mode_ ? *mode_ : env_mode();
+    return ::larp::resolve::Resolution::Found(detail::wrap_with(mode, dll, symbol.name, found.address),
                                               ::larp::resolve::Provenance::Title);
   }
   return found;

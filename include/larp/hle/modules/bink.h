@@ -18,6 +18,7 @@
 
 #include <cstddef>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "larp/core/base.h"
@@ -55,20 +56,31 @@ static_assert(offsetof(Movie, open_flags) == 0x20);
 inline constexpr u32 kWillLoop = 0x80;
 
 // The address an import of `dll!name` found at `address` is bound to:
-// a wrapper when movies are skipped and it is a wrapped Bink export.
+// a wrapper when movies are skipped and it is a wrapped Bink export of the
+// one Bink DLL the wrappers serve (the first one bound; every export of
+// another passes through, so no wrapper calls into a second DLL).
 [[nodiscard]] uptr wrap(std::string_view dll, std::string_view name, uptr address);
+
+// Lets go of `dll` if it is the Bink DLL the wrappers serve, before it is
+// unloaded (a late load that failed): its exports are dropped, wrapper calls
+// already running are waited for, its movies forgotten, and the next Bink DLL
+// bound is served instead. Any other name: nothing.
+void forget(std::string_view dll);
 
 // Resolves through `inner`, binding the title's Bink exports to the wrappers
 // when `LARP_SKIP_BINK` / `LARP_SKIP_INTRO` ask for it.
 class SkipMovies final : public ::larp::resolve::ImportResolver {
  public:
   explicit SkipMovies(const ::larp::resolve::ImportResolver& inner) noexcept : inner_(inner) {}
+  // With `mode` in place of LARP_SKIP_BINK / LARP_SKIP_INTRO (tests).
+  SkipMovies(const ::larp::resolve::ImportResolver& inner, Mode mode) noexcept : inner_(inner), mode_(mode) {}
 
   [[nodiscard]] ::larp::resolve::Resolution resolve(std::string_view dll,
                                                     const pe::ImportSymbol& symbol) const override;
 
  private:
   const ::larp::resolve::ImportResolver& inner_;
+  std::optional<Mode> mode_;
 };
 
 namespace detail {
@@ -82,6 +94,10 @@ using Export = uptr (*)(Movie*, uptr, uptr, uptr);
                              std::optional<std::string_view> skip_intro);
 // Like `wrap`, with an explicit `mode` (for unit tests).
 [[nodiscard]] uptr wrap_with(Mode mode, std::string_view dll, std::string_view name, uptr address);
+// The Bink DLL the wrappers serve, as imported ("" if none).
+[[nodiscard]] std::string owner();
+// Wrapper calls running now.
+[[nodiscard]] usize in_flight() noexcept;
 // Test helpers for inspecting/resetting global wrapper state.
 void reset_first_seen() noexcept;
 [[nodiscard]] usize active_movie_count();

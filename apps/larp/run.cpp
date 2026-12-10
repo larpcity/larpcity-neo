@@ -187,7 +187,12 @@ struct LateDlls {
         for (const auto& [name, dll] : fresh) {
           say("title dll      {} at {:#x} (loaded by the title)", name, dll.base());
           const Result<BindReport> report = dll.bind_imports(resolver, policy);
-          if (!report) return std::unexpected(why(report.error()));
+          if (!report) {
+            // None of them runs; a Bink DLL among them is not the one the
+            // movie skipper serves.
+            for (const auto& f : fresh) hle::bink::forget(f.first);
+            return std::unexpected(why(report.error()));
+          }
           show(name, *report);
           set_image_path(dll.base(), title_dir / name);
         }
@@ -218,6 +223,9 @@ struct LateDlls {
         });
       }
       for (usize i = *failed + 1; i-- > 0;) fresh[i].second.detach();
+      // Before a Bink DLL among them goes: the movie skipper lets go of it, so
+      // the one a retry maps (at another address) is served in its place.
+      for (const TitleDll& d : fresh) hle::bink::forget(d.first);
       for (TitleDll& d : fresh) {
         forget_image(d.second.base());
         d.second.unload();
