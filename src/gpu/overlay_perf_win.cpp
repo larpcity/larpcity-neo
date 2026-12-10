@@ -774,9 +774,8 @@ u16 share(u64 bytes, u64 scale) {
   const u64 lo = _umul128(bytes, 0xffff, &hi);
   u64 rem = 0;
 #if defined(__clang__)
-  u64 quotient = lo, remainder = hi % scale;
-  __asm__("divq %2" : "+&a"(quotient), "+&d"(remainder) : "r"(scale));
-  const u64 q = quotient;
+  const unsigned __int128 numerator = (static_cast<unsigned __int128>(hi % scale) << 64) | lo;
+  const u64 q = static_cast<u64>(numerator / scale);
 #else
   const u64 q = _udiv128(hi % scale, lo, scale, &rem);
 #endif

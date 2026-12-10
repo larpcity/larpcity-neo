@@ -462,9 +462,8 @@ void lower_budget() {
     u64 high = 0, rem = 0;
     const u64 low = _umul128(categories[i][0], asked, &high);
 #if defined(__clang__)
-  u64 quotient = low, remainder = high;
-  __asm__("divq %2" : "+&a"(quotient), "+&d"(remainder) : "r"(own));
-    categories[i][1] = quotient & ~u64{0xFFFF};
+    const unsigned __int128 numerator = (static_cast<unsigned __int128>(high) << 64) | low;
+    categories[i][1] = static_cast<u64>(numerator / own) & ~u64{0xFFFF};
 #else
     categories[i][1] = _udiv128(high, low, own, &rem) & ~u64{0xFFFF};
 #endif
