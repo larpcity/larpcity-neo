@@ -790,6 +790,28 @@ void wait_until_all_made();
 void render_phases_hooked();
 void configure_graphics_pipeline_residency(bool keep);
 
+// ---- A pipeline not made at its draw in play (upstream #2673) ----
+// The frame-rate line's window: its frames had 500 draws or more on average (gameplay), else fewer. Gameplay frames
+// count up; three windows in a row with fewer (a menu, a loading screen) start them again from 0, so a world loaded
+// anew gets its first frames' waits again.
+void note_gameplay_frames(u64 frames);
+void note_non_gameplay_window();
+// The world is loaded: the render phases are built and 120 gameplay frames have been drawn since.
+[[nodiscard]] bool world_loaded() noexcept;
+// LARP_ASYNC_PIPELINES (1, true, yes, on; read once): a pipeline not made at its draw is never waited for in play.
+[[nodiscard]] bool async_pipelines_opt_in();
+namespace detail {
+// Whether a draw in play goes without its pipeline that is not made yet, the workers making it meanwhile: never for
+// a lasting one (compute, the skin bake) nor before the world is loaded; once for the others (`dropped_once`: the
+// next ask waits), and every time with LARP_ASYNC_PIPELINES.
+[[nodiscard]] constexpr bool should_skip_wait_in_play(bool lasting, bool loaded, bool dropped_once,
+                                                      bool repeat_opt_in) noexcept {
+  return !lasting && loaded && (repeat_opt_in || !dropped_once);
+}
+// Tests: the gameplay frames, the windows with fewer draws in a row, and the render phases' flag, set (none: left).
+void set_world_for_tests(u64 gameplay_frames, u64 non_gameplay_windows, std::optional<bool> phases_done) noexcept;
+}  // namespace detail
+
 // The pixel shaders of the title's decoration bake (draw.rs), by the first
 // 16 hex digits of their hash.
 inline constexpr std::array<std::string_view, 4> kBakePixelShaders = {"c0a7fe77b1862e10", "0d1575a396dfe513",
