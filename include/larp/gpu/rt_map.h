@@ -140,7 +140,9 @@ void answer_slot(u64 title_slot, PostSlot slot);
 
 // The top levels' instance arrays by the structure's name (with their bytes),
 // from their first build until the title gives the memory back.
-void array_put(u64 name, std::shared_ptr<void> range, u64 len);
+void array_put(u64 name, std::shared_ptr<void> range, u64 len, u32 at = 0);
+// The array for `name` holding at least `len` bytes, with its pool offset.
+[[nodiscard]] std::optional<std::pair<std::shared_ptr<void>, u32>> array_with_offset(u64 name, u64 len);
 // The array for `name` holding at least `len` bytes.
 [[nodiscard]] std::shared_ptr<void> array_at(u64 name, u64 len);
 // The title gives `len` bytes at `at` back: the arrays named there go.

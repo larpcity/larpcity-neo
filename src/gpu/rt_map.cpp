@@ -26,6 +26,7 @@ std::map<u64, PostSlot> g_slots;
 struct Array {
   std::shared_ptr<void> range;
   u64 len = 0;
+  u32 at = 0;
 };
 std::mutex g_arrays_lock;
 std::map<u64, Array> g_arrays;
@@ -179,7 +180,7 @@ std::optional<PostSlot> size_copied(u64 from, u64 len) {
   return it->second;
 }
 
-void array_put(u64 name, std::shared_ptr<void> range, u64 len) {
+void array_put(u64 name, std::shared_ptr<void> range, u64 len, u32 at) {
   std::optional<Array> old;
   {
     const std::lock_guard held(g_arrays_lock);
@@ -187,7 +188,7 @@ void array_put(u64 name, std::shared_ptr<void> range, u64 len) {
       old.emplace(std::move(it->second));
       g_arrays_moved.fetch_add(1, std::memory_order_relaxed);
     }
-    g_arrays.insert_or_assign(name, Array{std::move(range), len});
+    g_arrays.insert_or_assign(name, Array{std::move(range), len, at});
   }
 }
 
@@ -195,6 +196,13 @@ std::shared_ptr<void> array_at(u64 name, u64 len) {
   const std::lock_guard held(g_arrays_lock);
   const auto it = g_arrays.find(name);
   return it != g_arrays.end() && it->second.len >= len ? it->second.range : nullptr;
+}
+
+std::optional<std::pair<std::shared_ptr<void>, u32>> array_with_offset(u64 name, u64 len) {
+  const std::lock_guard held(g_arrays_lock);
+  const auto it = g_arrays.find(name);
+  if (it == g_arrays.end() || it->second.len < len) return std::nullopt;
+  return std::pair{it->second.range, it->second.at};
 }
 
 void arrays_end(u64 at, u64 len) {
