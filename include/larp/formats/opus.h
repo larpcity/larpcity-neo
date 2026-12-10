@@ -23,9 +23,11 @@ inline constexpr usize kMaxFrames = 5760;
 void destroy_decoder(void* decoder) noexcept;
 // Resets the decoder to its initial state; false if that failed.
 [[nodiscard]] bool reset_decoder(void* decoder) noexcept;
-// Decodes one non-empty Opus packet into interleaved float PCM (`pcm` has room
-// for `max_frames` frames of the decoder's channels). Returns the frames
-// decoded, or a negative value on error.
+// Decodes one Opus packet into interleaved float PCM (`pcm` has room for
+// `max_frames` frames of the decoder's channels). An empty packet (`len` 0,
+// `packet` may be null) is a lost one: `max_frames` frames are concealed, a
+// multiple of 2.5 ms (120 frames). Returns the frames decoded, or a negative
+// value on error.
 [[nodiscard]] i32 decode_packet(void* decoder, const u8* packet, usize len, f32* pcm, usize max_frames) noexcept;
 
 // RAII wrapper around an Opus decoder at 48 kHz (1 or 2 channels).
@@ -56,8 +58,9 @@ class Decoder {
   [[nodiscard]] u32 channels() const noexcept { return channels_; }
 
   [[nodiscard]] bool reset() noexcept;
-  // Decodes one non-empty packet into `pcm` (interleaved floats, at least
-  // `channels` samples per frame). Returns the number of decoded frames.
+  // Decodes one packet into `pcm` (interleaved floats, at least `channels`
+  // samples per frame); an empty one is lost and concealed for all of `pcm`.
+  // Returns the number of decoded frames.
   [[nodiscard]] std::optional<usize> decode(std::span<const u8> packet, std::span<f32> pcm) noexcept;
 
  private:

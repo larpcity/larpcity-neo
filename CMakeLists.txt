@@ -46,6 +46,7 @@ set(OPUS_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
 set(OPUS_INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
 set(OPUS_INSTALL_CMAKE_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
 set(OPUS_DRED OFF CACHE BOOL "" FORCE)
+set(OPUS_DEEP_PLC OFF CACHE BOOL "" FORCE)
 set(OPUS_OSCE OFF CACHE BOOL "" FORCE)
 set(OPUS_ENABLE_FLOAT_API ON CACHE BOOL "" FORCE)
 set(OPUS_FIXED_POINT OFF CACHE BOOL "" FORCE)
@@ -579,6 +580,9 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/apps/ziplogs_test.cpp apps/larp/ziplogs.cpp)
   # `larp nv-profile` on a driver of the test's own: none reaches nvapi64.dll.
   target_sources(larp_unit PRIVATE tests/unit/apps/nvprofile_test.cpp apps/larp/nvprofile.cpp)
+  # What opus-pure decoded the corpus packets to (tools/opus-corpus), for formats/opus_test.cpp.
+  target_compile_definitions(larp_unit PRIVATE
+    LARP_OPUS_PURE_CORPUS="${PROJECT_SOURCE_DIR}/tests/unit/formats/opus_pure_corpus.bin")
   add_test(NAME larp_unit COMMAND larp_unit)
 
   add_executable(pe_inspect tools/pe_inspect.cpp)

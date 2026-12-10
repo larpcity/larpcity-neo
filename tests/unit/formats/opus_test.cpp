@@ -1,6 +1,11 @@
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <iterator>
+#include <span>
 #include <vector>
 
 #include "check.h"
@@ -15,6 +20,10 @@ using namespace larp;
 namespace {
 
 constexpr f32 kTwoPi = 6.28318530717958647692f;
+
+// The largest difference allowed between libopus's and opus-pure's samples
+// (full scale 1.0): float rounding, far below what can be heard.
+constexpr f32 kOpusPureTolerance = 1e-3f;
 
 std::vector<f32> make_tone(u32 channels, usize frame_offset, usize frames) {
   std::vector<f32> pcm(frames * channels);
@@ -110,7 +119,10 @@ TEST(opus_rejects_bad_and_empty_packets) {
   if (!dec) return;
 
   std::vector<f32> pcm(opus::kMaxFrames * 2, 0.0f);
-  CHECK(!dec->decode({}, pcm).has_value());
+  // An empty packet is a lost one: concealed (silence, with nothing before),
+  // as libopus and opus-pure do; not a multiple of 2.5 ms, refused.
+  const auto concealed = dec->decode({}, pcm);
+  CHECK(concealed.has_value() && *concealed == opus::kMaxFrames);
 
   // Code 3 with a frame count of zero (RFC 6716 3.2.5) is invalid.
   constexpr std::array<u8, 2> kBad = {0x03, 0x00};
@@ -124,6 +136,65 @@ TEST(opus_rejects_bad_and_empty_packets) {
   CHECK(packets.size() == 1);
   const auto ok = dec->decode(packets.front(), pcm);
   CHECK(ok.has_value() && *ok == 960);
+}
+
+// libopus against opus-pure, the decoder the Rust runtime uses (and this
+// one replaces): tests/unit/formats/opus_pure_corpus.bin holds packets of six
+// streams (CELT, SILK and hybrid; 2.5 to 60 ms; mono and stereo; one lost
+// packet each) and what opus-pure 0.2.4 decoded them to
+// (tools/opus-corpus, which also says the layout). Both are float decoders
+// of the same bitstream: they agree to within float rounding.
+TEST(opus_decodes_as_opus_pure) {
+  std::ifstream in(LARP_OPUS_PURE_CORPUS, std::ios::binary);
+  const std::vector<u8> corpus((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  CHECK(corpus.size() > 1000);
+  usize at = 0;
+  const auto u32_at = [&](u32& v) {
+    if (at + 4 > corpus.size()) return false;
+    std::memcpy(&v, corpus.data() + at, 4);
+    at += 4;
+    return true;
+  };
+  f32 worst = 0.0f;
+  f64 peak = 0.0;
+  usize streams = 0, packets = 0, lost = 0, samples = 0;
+  while (at < corpus.size()) {
+    u32 channels = 0, count = 0;
+    REQUIRE(u32_at(channels) && u32_at(count));
+    auto dec = opus::Decoder::create(channels);
+    REQUIRE(dec.has_value());
+    ++streams;
+    for (u32 p = 0; p < count; ++p) {
+      u32 len = 0, frames = 0;
+      REQUIRE(u32_at(len) && at + len <= corpus.size());
+      const std::span<const u8> packet(corpus.data() + at, len);
+      at += len;
+      REQUIRE(u32_at(frames));
+      const usize n = usize{frames} * channels;
+      REQUIRE(at + n * 4 <= corpus.size());
+      std::vector<f32> want(n);
+      std::memcpy(want.data(), corpus.data() + at, n * 4);
+      at += n * 4;
+      // As the corpus decoded them: a lost packet for its frames, any other
+      // with room for the longest.
+      std::vector<f32> got((len == 0 ? frames : opus::kMaxFrames) * channels);
+      const auto decoded = dec->decode(packet, got);
+      CHECK(decoded.has_value() && *decoded == frames);
+      if (!decoded || *decoded != frames) continue;
+      for (usize i = 0; i < n; ++i) {
+        worst = std::max(worst, std::fabs(got[i] - want[i]));
+        peak = std::max(peak, static_cast<f64>(std::fabs(want[i])));
+      }
+      ++packets;
+      lost += len == 0 ? 1 : 0;
+      samples += n;
+    }
+  }
+  std::printf("  (%zu streams, %zu packets (%zu lost), %zu samples: largest difference %g, peak %g)\n", streams,
+              packets, lost, samples, static_cast<f64>(worst), peak);
+  CHECK(streams == 6 && lost == 6);
+  CHECK(peak > 0.1);
+  CHECK(worst <= kOpusPureTolerance);
 }
 
 #if defined(_WIN32)

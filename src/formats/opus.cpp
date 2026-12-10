@@ -27,7 +27,10 @@ bool reset_decoder(void* decoder) noexcept {
 }
 
 i32 decode_packet(void* decoder, const u8* packet, usize len, f32* pcm, usize max_frames) noexcept {
-  if (decoder == nullptr || packet == nullptr || len == 0 || pcm == nullptr || max_frames == 0) return -1;
+  if (decoder == nullptr || (packet == nullptr && len != 0) || pcm == nullptr || max_frames == 0) return -1;
+  // An empty packet is a lost one: libopus conceals `max_frames` frames, as
+  // opus-pure (which ports it) did for the bridge this replaces.
+  if (len == 0) packet = nullptr;
   if (len > static_cast<usize>(std::numeric_limits<opus_int32>::max())) return -1;
   if (max_frames > static_cast<usize>(std::numeric_limits<int>::max())) return -1;
   const int frames = opus_decode_float(static_cast<OpusDecoder*>(decoder), packet, static_cast<opus_int32>(len), pcm,
@@ -50,7 +53,7 @@ std::optional<Decoder> Decoder::create(u32 channels) noexcept {
 bool Decoder::reset() noexcept { return reset_decoder(handle_); }
 
 std::optional<usize> Decoder::decode(std::span<const u8> packet, std::span<f32> pcm) noexcept {
-  if (handle_ == nullptr || channels_ == 0 || packet.empty()) return std::nullopt;
+  if (handle_ == nullptr || channels_ == 0) return std::nullopt;
   const usize max_frames = pcm.size() / channels_;
   if (max_frames == 0) return std::nullopt;
   const i32 frames = decode_packet(handle_, packet.data(), packet.size(), pcm.data(), max_frames);

@@ -15,7 +15,7 @@ x86/x86-64 disassembler, vendored unchanged. MIT. Full texts: `third_party/zydis
 
 ### libopus (`third_party/opus`)
 
-Opus audio codec (Xiph.Org Foundation), version 1.5.2, vendored for `xapu.dll` Opus decoding (`src/formats/opus.cpp`). BSD-3-Clause. Full text: `third_party/opus/COPYING`.
+Opus audio codec (Xiph.Org Foundation), version 1.5.2, vendored for `xapu.dll` Opus decoding (`src/formats/opus.cpp`). BSD-3-Clause. Full text: `third_party/opus/COPYING`. Where it came from, what was left out and how to check it against Xiph's release tarball (`SHA256SUMS`): `third_party/opus/VERSION`.
 
     Copyright 2001-2023 Xiph.Org, Skype Limited, Octasic,
                         Jean-Marc Valin, Timothy B. Terriberry,
