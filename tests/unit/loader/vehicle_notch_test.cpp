@@ -35,3 +35,15 @@ TEST(loader_vehicle_notch_expected_call_targets_the_producer) {
   std::memcpy(&rel, vn::kExpectedCall.data() + 1, 4);
   CHECK(static_cast<usize>(static_cast<i64>(vn::kCallSite + 5) + rel) == vn::kProducer);
 }
+
+// Upstream #5682: the throttle window leaves out both of its exact bounds.
+TEST(loader_vehicle_notch_throttle_window_excludes_both_exact_tolerance_bounds) {
+  f32 recorded = 0.4f;
+  CHECK(vn::detail::decide(0, true, false, 0.499f, recorded));
+  CHECK(!vn::detail::decide(0, true, false, 0.5f, recorded));
+  CHECK(recorded == -1.0f);
+  recorded = 0.4f;
+  CHECK(vn::detail::decide(0, true, false, 0.301f, recorded));
+  CHECK(!vn::detail::decide(0, true, false, 0.3f, recorded));
+  CHECK(recorded == -1.0f);
+}
