@@ -1,6 +1,6 @@
 // `larp`'s command line (port of apps/larp main.rs's clap definitions, for
-// the commands the C++ build has: `run`, `config`, `zip-logs` and
-// `nv-profile`). Same spelling of commands, flags and values as the Rust.
+// the commands the C++ build has: `run`, `config`, `zip-logs`, `nv-profile`
+// and `inspect`). Same spelling of commands, flags and values as the Rust.
 #pragma once
 
 #include <expected>
@@ -43,6 +43,7 @@ enum class Command : u8 {
   Config,
   ZipLogs,
   NvProfile,
+  Inspect,
   Help,       // `--help`, `-h`, `help`
   Version,    // `--version`, `-V`
   NotPorted,  // a command of the Rust the C++ build does not have yet
@@ -61,6 +62,17 @@ struct NvProfileArgs {
   friend bool operator==(const NvProfileArgs&, const NvProfileArgs&) = default;
 };
 
+// `larp inspect <FILE> [--imports] [--exports]`.
+struct InspectArgs {
+  std::string file;  // UTF-8
+  // List every imported function.
+  bool imports = false;
+  // List every exported function.
+  bool exports = false;
+
+  friend bool operator==(const InspectArgs&, const InspectArgs&) = default;
+};
+
 // The largest budget `--stream-budget` and `--card-budget` take, in MB.
 inline constexpr u64 kMaxBudgetMb = 1'048'576;
 
@@ -75,6 +87,7 @@ struct Cli {
   std::optional<std::string> lang;
   RunArgs run;
   NvProfileArgs nv_profile;
+  InspectArgs inspect;
   // For NotPorted: the command as written.
   std::string name;
 };

@@ -18,9 +18,9 @@
 // (`meets_registered`, `view_extent`, `detail::holding`, `holding_span`,
 // `heap_buffer`, the kept answers).
 //
-// Not here yet: the copies themselves. `Shadow` has only what the table
-// reads of one; the lookup that makes copies (`find`, `found`, the windows
-// outside buffers), their refreshing and the uploads wait for host.rs. Until
+// The copies themselves are `gpu/shadow_copy.h`'s `Shadow`. Not here yet:
+// the lookup that makes copies (`find`, `found`, the windows outside
+// buffers) and the uploads, which wait for host.rs. Until
 // then the upload of a copy and the count of windows over a taken buffer go
 // through `ShadowHooks` with what host and the write-combined heap give. The
 // lookup's `Found` (a kept answer's copy counted on its thread alone) comes
@@ -35,22 +35,9 @@
 
 #include "larp/core/base.h"
 #include "larp/gpu/bufobj.h"
+#include "larp/gpu/shadow_copy.h"
 
 namespace larp::gpu::shadow {
-
-// A host copy: what the table reads of one (see the header).
-struct Shadow {
-  // A number no other copy has had.
-  u64 id = 0;
-  // A buffer of the write-combined heap the GPU owns from its creation to
-  // its release, not the alias pool.
-  bool taken = false;
-  // Of a taken buffer's copy: a readback object.
-  bool readback = false;
-  // A buffer object the CPU writes and the GPU only reads.
-  bufobj::ObjectRef uploaded;
-};
-using ShadowRef = std::shared_ptr<Shadow>;
 
 // Why a taken buffer's or a buffer object's bytes go up from title memory.
 enum class Upload : u8 {
@@ -84,6 +71,8 @@ struct ShadowHooks {
   usize (*windows_over)(u64 start, u64 end) = nullptr;
 };
 void set_shadow_hooks(const ShadowHooks& hooks) noexcept;
+// The hooks as set (one module's install fills its own and keeps the rest).
+[[nodiscard]] ShadowHooks shadow_hooks() noexcept;
 
 // A title buffer exists at `start` (`len` bytes). Inside the title's creation
 // of a buffer the write-combined heap gives to the GPU it is taken here,
@@ -197,6 +186,8 @@ inline constexpr usize kKept = 4;
 // change has ended; with none ended and no place free, in the place of the
 // oldest.
 void keep(Kept answer);
+// The calling thread lets go the answers the table's change has ended (an ask no kept answer gave).
+void let_go_ended();
 
 // Tests: the table empty, the calling thread's kept answers gone, no hooks.
 void reset();
