@@ -1,0 +1,178 @@
+// draw.rs's lists of a table's host view slots built and stood (gpu-draw-6a)
+// with the layer's modules. See draw_lists.h.
+#include "larp/gpu/draw_lists.h"
+
+#include <d3d12.h>
+
+#include <format>
+#include <mutex>
+
+#include "larp/core/log.h"
+#include "larp/gpu/descriptor_host.h"
+#include "larp/gpu/draw_ready.h"
+
+namespace larp::gpu::draw {
+
+namespace {
+
+constexpr const char* kModule = "larp_gpu::draw";
+
+ListsHooks g_lists;
+
+void add(u32 counter, u64 by) {
+  if (draw_hooks().tablefill_add != nullptr) draw_hooks().tablefill_add(counter, by);
+}
+
+// read_entry's asks.
+struct ReadReal {
+  std::optional<descriptor::Record> staged_record(u64 handle) const { return descriptor::staged_record(handle); }
+  std::optional<descriptor::stage::Quick> quick(const descriptor::Record& r) const { return descriptor::stage::quick(r); }
+  std::optional<usize> numbered(u32 word) const { return descriptor::stage::numbered(word); }
+  const descriptor::stage::Live* live = nullptr;
+  std::optional<descriptor::stage::Taken> find(const descriptor::Record& r) const {
+    return descriptor::stage::find(r, *live);
+  }
+  std::optional<Steady> readable_taken(const HostList* list, ViewKind kind, const descriptor::stage::Taken& t) const {
+    return draw::readable(list, kind, t.view(), &t);
+  }
+  std::optional<View> view(u64 handle) const { return descriptor::view(handle); }
+  bool is_constant(const View& v) const { return std::holds_alternative<descriptor::Constant>(v); }
+  std::optional<Steady> readable(const HostList* list, ViewKind kind, const View& v) const {
+    return draw::readable(list, kind, v, nullptr);
+  }
+};
+
+// place's asks: the host list's scratch memory (its buffer an
+// ID3D12Resource), the state's single slots, the chunk's raw view.
+struct PlaceReal {
+  State* state = nullptr;
+  const HostList* list = nullptr;
+  usize heap_key = 0;
+  const descriptor::host::HostHeap* host = nullptr;
+
+  std::optional<ScratchView> scratch_view(u64 len) const {
+    const auto hook = draw_hooks().host_list_scratch_view;
+    return hook != nullptr ? hook(list, len) : std::nullopt;
+  }
+  void no_scratch() const {
+    static std::once_flag flag;
+    std::call_once(flag, [] { log_text(Level::Warn, kModule, "draw: dropped, no scratch memory for a stage's table lists"); });
+  }
+  static usize chunk(const ScratchView& v) noexcept { return reinterpret_cast<usize>(v.buffer.get()); }
+  std::optional<u32> single() const {
+    return g_lists.single != nullptr ? g_lists.single(*state, heap_key, *host) : std::nullopt;
+  }
+  static u64 width(const ScratchView& v) { return static_cast<ID3D12Resource*>(v.buffer.get())->GetDesc().Width; }
+  void raw_at(u32 view, const ScratchView& v, u64 offset, u64 len) const {
+    host->raw_at(view, static_cast<ID3D12Resource*>(v.buffer.get()), offset, len);
+  }
+};
+
+// stand's asks.
+struct StandReal {
+  State* state = nullptr;
+  const HostList* list = nullptr;
+  const descriptor::host::HostHeap* host = nullptr;
+  usize heap_key = 0;
+  bool staged_here = false;
+
+  static u64 writes(u32 i) { return g_lists.tablefill_writes != nullptr ? g_lists.tablefill_writes(i) : 0; }
+  static std::optional<u32> entries(const Described& d, std::vector<u32>& out) {
+    return g_lists.tablefill_entries != nullptr ? g_lists.tablefill_entries(d, out) : std::nullopt;
+  }
+  // An entry of the table in the view heap, 32 bytes.
+  static std::array<u64, 4> record(u64 handle) {
+    std::array<u64, 4> r{};
+    std::memcpy(r.data(), reinterpret_cast<const void*>(static_cast<usize>(handle)), sizeof r);
+    return r;
+  }
+  std::optional<u32> bytes_word(u64 handle) const { return draw::bytes_word(list, *host, handle); }
+  std::optional<Entry> list_entry(std::optional<u32> title, u64 handle, ViewKind kind, bool read,
+                                  std::optional<std::pair<Own, u32>> kept) const {
+    if (g_lists.list_entry == nullptr) return std::nullopt;
+    return g_lists.list_entry(*state, list, title, *host, heap_key, staged_here, handle, kind, read, kept);
+  }
+  std::optional<Lasts> read_entry(std::optional<u32> title, u32 word, u64 handle, ViewKind kind) const {
+    return draw::read_entry(*state, list, title, word, handle, kind);
+  }
+  std::optional<std::pair<usize, u64>> put(std::span<const u32> words) const {
+    return draw::put(*state, list, heap_key, *host, words);
+  }
+  static void add(u32 counter, u64 by) { draw::add(counter, by); }
+  // Neo patch 0008 (upstream #3844): the list before is built whole; said
+  // once, as the Rust's once! (tracing's fields after the text).
+  static void short_before(usize entries, usize records, usize words, usize at, u32 count) {
+    static std::once_flag flag;
+    std::call_once(flag, [&] {
+      log_text(Level::Warn, kModule,
+               std::format("descriptor tables: the list before is short of a record, a word or a place for some "
+                           "entry; built whole (said once) entries={} records={} words={} at={} count={}",
+                           entries, records, words, at, count));
+    });
+  }
+};
+
+}  // namespace
+
+void set_lists_hooks(const ListsHooks& hooks) noexcept { g_lists = hooks; }
+const ListsHooks& lists_hooks() noexcept { return g_lists; }
+
+u32 entries_in(const descriptor::Heap& heap, u64 table) noexcept { return entries_to(descriptor::end_of(heap), table); }
+
+std::unique_ptr<Built>& built_mut(State& state, bool compute, At at) {
+  if (!at.persistent) return state.table_slots[compute ? 1 : 0][at.index].built;
+  auto [it, made] = state.persistent.try_emplace(at.index);
+  if (made) {
+    if (state.built_pool.empty()) {
+      it->second = std::make_unique<Built>();
+    } else {
+      it->second = std::move(state.built_pool.back());
+      state.built_pool.pop_back();
+    }
+  }
+  return it->second;
+}
+
+const Built& built_ref(const State& state, bool compute, At at) {
+  if (!at.persistent) return *state.table_slots[compute ? 1 : 0][at.index].built;
+  return *state.persistent.at(at.index);
+}
+
+std::optional<Lasts> read_entry(State& state, const HostList* list, std::optional<u32> title, u32 word, u64 handle,
+                                ViewKind kind) {
+  ReadReal a;
+  a.live = &state.live;
+  return read_entry_by(a, state.seen, list, title, word, handle, kind);
+}
+
+std::optional<Place> place(State& state, const HostList* list, usize heap_key, const descriptor::host::HostHeap& host,
+                           usize n) {
+  PlaceReal a{&state, list, heap_key, &host};
+  return place_by(a, state.list_views, heap_key, n);
+}
+
+std::optional<std::pair<usize, u64>> put(State& state, const HostList* list, usize heap_key,
+                                         const descriptor::host::HostHeap& host, std::span<const u32> words) {
+  PlaceReal a{&state, list, heap_key, &host};
+  return put_by(a, state.list_views, heap_key, words);
+}
+
+bool stand(State& state, const HostList* list, const descriptor::host::HostHeap& host, const descriptor::Heap& heap,
+           usize heap_key, bool staged_here, u64 table, u32 first, const Described& described, const Counts& now,
+           const Reads& reads, Built& built) {
+  StandReal a{&state, list, &host, heap_key, staged_here};
+  StandAt s;
+  s.part = state.part;
+  s.list = draw_hooks().host_list_id != nullptr ? draw_hooks().host_list_id(list) : 0;
+  s.live = state.live.serial();
+  s.heap_key = heap_key;
+  s.table = table;
+  s.first = first;
+  s.described = described;
+  s.now = now;
+  s.in_heap = entries_in(heap, table);
+  s.title_null = host.title_null();
+  return stand_by(a, s, reads, built);
+}
+
+}  // namespace larp::gpu::draw

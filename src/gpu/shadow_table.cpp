@@ -132,6 +132,8 @@ void set_shadow_hooks(const ShadowHooks& hooks_) noexcept {
   g_hooks = hooks_;
 }
 
+ShadowHooks shadow_hooks() noexcept { return hooks(); }
+
 void register_buffer(usize resource, u64 start, u64 len) {
   const ShadowHooks h = hooks();
   Registered cls;
@@ -360,6 +362,11 @@ void keep(Kept answer) {
     mine.kept[mine.next] = std::move(answer);
     mine.next = (mine.next + 1) % kKept;
   }
+}
+
+void let_go_ended() {
+  const u64 now = opened();
+  std::erase_if(t_kept.kept, [&](const Kept& k) { return k.opened != now; });
 }
 
 void reset() {

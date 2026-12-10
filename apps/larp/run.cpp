@@ -8,6 +8,7 @@
 // (larp-hle settings.rs) are loaded before them.
 #include "run.h"
 
+#include <array>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -16,7 +17,10 @@
 #include <iterator>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <string>
 #include <thread>
+#include <vector>
 
 #include "edition.h"
 #if defined(LARP_FLAVOR_AMD)
@@ -38,6 +42,7 @@
 #include "larp/core/arena.h"
 #include "larp/core/config.h"
 #include "larp/core/log.h"
+#include "larp/formats/deflate.h"
 #include "larp/game/builds.h"
 #include "larp/gpu/console.h"
 #include "larp/gpu/dxgi.h"
@@ -237,6 +242,21 @@ std::unique_ptr<start::QuietTitleWatchdog> quiet_title_watchdog(uptr base, std::
   return std::make_unique<start::QuietTitleWatchdog>(*flag);
 }
 
+// Issue #28: MSVC 19.50 and later at /O2 built a deflate.cpp that could not
+// decode fixed-Huffman blocks (CMakeLists.txt turns its SSA optimizer off for
+// that file). Every compressed read of the title's goes through it, so a
+// build made otherwise is checked here, before anything is read: the empty
+// fixed block and a fixed block of "aaaaa". A text: what failed.
+std::optional<std::string> deflate_self_test() {
+  static constexpr std::array<u8, 2> kEmpty{0x03, 0x00};
+  static constexpr std::array<u8, 5> kFive{0x4B, 0x4C, 0x04, 0x02, 0x00};
+  const std::optional<std::vector<u8>> empty = deflate::inflate_exact(kEmpty, 0);
+  if (!empty || !empty->empty()) return "the empty fixed-Huffman block {0x03, 0x00} is not decoded";
+  const std::optional<std::vector<u8>> five = deflate::inflate_exact(kFive, 5);
+  if (!five || *five != std::vector<u8>(5, u8{'a'})) return "the fixed-Huffman block of \"aaaaa\" is not decoded";
+  return std::nullopt;
+}
+
 }  // namespace
 
 int run(const RunArgs& args) {
@@ -253,6 +273,17 @@ int run(const RunArgs& args) {
   crash::report_unhandled_at_start();
   start::report_console_notices();
   crash::set_crash_dir(crashinfo::crash_dir(Path()));
+  // This build's DEFLATE decoder works (issue #28), before anything compressed is read.
+  if (const std::optional<std::string> broken = deflate_self_test()) {
+    log_text(Level::Error, "larp::run",
+             std::format("deflate self-test failed: {}. This larp.exe was built by a compiler that miscompiles "
+                         "src/formats/deflate.cpp (issue #28); it cannot read the game's compressed files",
+                         *broken));
+    return failed(std::format("this larp.exe's DEFLATE decoder fails its start-up check ({}): it was built by a "
+                              "compiler that miscompiles src/formats/deflate.cpp (issue #28). Build it again with "
+                              "the workaround of CMakeLists.txt, or use a released Neo build",
+                              *broken));
+  }
   // The GPU layer this build has, before anything asks it (app/gpu.h).
   say("gpu            {}", install_gpu());
   set_window_title(edition::window_title());
