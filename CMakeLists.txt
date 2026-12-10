@@ -728,6 +728,8 @@ if(LARP_TESTS)
   # `larp nv-profile` on a driver of the test's own: none reaches nvapi64.dll.
   target_sources(larp_unit PRIVATE tests/unit/apps/nvprofile_test.cpp apps/larp/nvprofile.cpp)
   target_sources(larp_unit PRIVATE tests/unit/shader/emit_host_test.cpp)
+  # emit/buffer_tests.rs: typed buffer accesses, on the CPU and on the host GPU and WARP.
+  target_sources(larp_unit PRIVATE tests/unit/shader/emit_buffer_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/slotfree_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/cardzones_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/cardzones_install_test.cpp)
