@@ -6,11 +6,14 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <deque>
 #include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -933,6 +936,38 @@ auto warm_or_make(bool skip, Describe&& describe, Release&& release, Host&& host
 // hold is over.
 [[nodiscard]] constexpr bool leaves(usize index, usize steady, bool holding) noexcept {
   return index >= steady && !holding;
+}
+// ---- Two pipeline workers in play (upstream #3740, behind LARP_NEO_WORKERS_IN_PLAY_CAP=1, off by default) ----
+// How many workers stay once the world's load is over (its render phases built): at most two compilers beside the
+// title in play, so a burst of creations there does not run 8 to 12 driver compilers.
+[[nodiscard]] constexpr usize in_play_workers_for(usize steady) noexcept { return steady < 2 ? steady : 2; }
+// Whether worker `index` leaves in the phase: while `holding` none; then, during the world's load, those from
+// `steady` on; once the render phases are built (`phases_done`), those from `in_play` on.
+[[nodiscard]] constexpr bool leaves_for_phase(usize index, usize steady, usize in_play, bool holding,
+                                              bool phases_done) noexcept {
+  if (holding) return false;
+  return index >= (phases_done ? in_play : steady);
+}
+// Waits on `available` under `mu` until `should_retire()` (none, nothing claimed) or `pop()` gives an item. The
+// retire check comes before every pop, after every wake as well, so a sleeping worker past the phase's count leaves
+// at the phase's change instead of claiming an item of the burst after it, or sleeping on.
+template <class Retire, class Pop>
+auto wait_or_retire(std::mutex& mu, std::condition_variable& available, Retire&& should_retire, Pop&& pop)
+    -> decltype(pop()) {
+  std::unique_lock lock(mu);
+  for (;;) {
+    if (should_retire()) return {};
+    if (auto item = pop()) return item;
+    available.wait(lock);
+  }
+}
+// Sets `flag` to `value` under `mu` and wakes every worker waiting on `available`: no waiter misses the phase's
+// change before it waits, and no worker that leaves takes a later notify_one with it.
+inline void publish_phase_flag(std::mutex& mu, std::condition_variable& available, std::atomic<bool>& flag,
+                               bool value) {
+  const std::lock_guard lock(mu);
+  flag.store(value, std::memory_order_release);
+  available.notify_all();
 }
 // The pipeline workers' stack size, if not the default: LARP_WORKER_STACK_MB
 // (`0`: the default); unset, 64 MiB under Wine.
