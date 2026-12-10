@@ -228,7 +228,18 @@ target_sources(larp_gpu PRIVATE src/gpu/mfg.cpp
   $<$<PLATFORM_ID:Windows>:src/gpu/overlay_perf_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/reflex_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/ffx_win.cpp>
+  $<$<PLATFORM_ID:Windows>:src/gpu/mvfg_win.cpp>
   )  # larp_gpu: presentation
+# mvfg.rs's shader source (src/gpu/mvfg.hlsl, compiled at run time) becomes a C array (larp_mvfg_hlsl).
+if(WIN32)
+  set(LARP_MVFG_HLSL ${PROJECT_SOURCE_DIR}/src/gpu/mvfg.hlsl)
+  set(LARP_MVFG_CPP ${CMAKE_BINARY_DIR}/gen/mvfg_hlsl.cpp)
+  add_custom_command(OUTPUT ${LARP_MVFG_CPP}
+    COMMAND ${CMAKE_COMMAND} -DIN=${LARP_MVFG_HLSL} -DOUT=${LARP_MVFG_CPP} -DNAME=larp_mvfg_hlsl
+            -P ${PROJECT_SOURCE_DIR}/cmake/Embed.cmake
+    DEPENDS ${LARP_MVFG_HLSL} ${PROJECT_SOURCE_DIR}/cmake/Embed.cmake)
+  target_sources(larp_gpu PRIVATE ${LARP_MVFG_CPP})
+endif()
 # The overlay's text beyond its own font and the small performance panel are drawn with GDI; F9 is polled.
 target_link_libraries(larp_gpu PUBLIC $<$<PLATFORM_ID:Windows>:gdi32> $<$<PLATFORM_ID:Windows>:user32>)
 
@@ -509,7 +520,8 @@ if(LARP_TESTS)
     tests/unit/gpu/texevents_registry_test.cpp tests/unit/gpu/shadow_test.cpp
     tests/unit/gpu/mips_test.cpp tests/unit/gpu/regions_test.cpp
     tests/unit/gpu/bufobj_test.cpp tests/unit/gpu/shadow_table_test.cpp
-    tests/unit/gpu/shadow_copy_test.cpp tests/unit/gpu/shadow_lookup_test.cpp)
+    tests/unit/gpu/shadow_copy_test.cpp tests/unit/gpu/shadow_lookup_test.cpp
+    tests/unit/gpu/mvfg_test.cpp)
   # larp-gpu: host.rs.
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_copies_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_pure_test.cpp)
