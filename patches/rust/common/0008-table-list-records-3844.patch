@@ -1,0 +1,119 @@
+Upstream larp fix adapted by Neo (adeaab51 and fe21e45c together, with fewer context lines so it applies to both lines; not taken whole, so it lives in common/): a run ended by a panic in a descriptor table's list built from the list before (#3844)
+
+Purpose: State::stand built a table's list from the list before it when the entries named the same; a list before short of records (or of words or places for the table's count) was still taken, and the build indexed past its end: "index out of bounds: the len is 6 but the index is 6" at draw.rs, which ends the run. Such a list is now built whole, with a warning said once that gives the counts.
+Roadmap: none (larp #4512, the merge of release/v1.3.0 into main, which names #3844): two fixes of release/v1.3.0 after the pin.
+Switch: none (on, as upstream: a crash fix).
+Quality: none (a list built whole holds what the build from the list before would have; only the panic is gone).
+Cache: none (crates/larp-gpu/src/draw.rs; no shader and no shader cache file).
+Measured: Upstream: the reported panic; how the counts came apart is not known, the warning records it. Here: applies to both flavors, Neo builds with it and its tests pass (neo-step, both flavors); the upstream unit tests (names_the_same_tests) come with it.
+Upstream: larpcity/larp #3844 (in #4512), commits adeaab51 and fe21e45c by jfm1894 (release/v1.3.0), the two together, made with one line of context (`git diff -U1`) on the release copy after 0111 so that the same patch applies to the AMD line, whose draw.rs has the same code at other lines.
+Applies-to: release 06c7b857 after 0111; AMD 15c6efcd after 0111 (each hunk checked where it lands).
+Moves-to-C++: draw.rs's State::stand is ported (gpu-draw-6a, gpu/draw_lists.cpp) but not yet used at run time; the port must take this check when it is flipped on, then this patch is dropped.
+
+diff --git a/crates/larp-gpu/src/draw.rs b/crates/larp-gpu/src/draw.rs
+index c7c5025..42a6f84 100644
+--- a/crates/larp-gpu/src/draw.rs
++++ b/crates/larp-gpu/src/draw.rs
+@@ -2153,2 +2153,53 @@ fn constant_span(old: Option<&[u32]>, new: &[u32]) -> std::ops::Range<usize> {
+ }
++#[cfg(test)]
++mod names_the_same_tests {
++    use super::{OWED, names_the_same, sized_for};
++    use crate::tablefill::{CBV, CLASS_SHIFT, SRV, UAV};
++
++    fn entry(k: u32, class: u32) -> u32 {
++        k | class << CLASS_SHIFT
++    }
++
++    #[test]
++    fn the_same_entries_with_a_record_each_carry() {
++        let now = [entry(0, SRV), entry(1, SRV), entry(4, UAV), entry(7, CBV)];
++        // (The list before keeps its entries' other bits: they are not the shape.)
++        let before =
++            [entry(0, SRV) | OWED, entry(1, SRV), entry(4, UAV) | 1 << 30, entry(7, CBV)];
++        assert!(names_the_same(&now, &before, 4));
++        assert!(names_the_same(&[], &[], 0));
++    }
++
++    #[test]
++    fn another_index_class_or_length_does_not_carry() {
++        let now = [entry(0, SRV), entry(1, SRV)];
++        assert!(!names_the_same(&now, &[entry(0, SRV), entry(2, SRV)], 2));
++        assert!(!names_the_same(&now, &[entry(0, SRV), entry(1, UAV)], 2));
++        assert!(!names_the_same(&now, &[entry(0, SRV)], 2));
++    }
++
++    /// Issue 3844: seven entries and seven before them, with six records,
++    /// was built from the list before and wrote a seventh record.
++    #[test]
++    fn a_list_before_short_of_records_does_not_carry() {
++        let now: Vec<u32> = (0..7).map(|k| entry(k, SRV)).collect();
++        assert!(!names_the_same(&now, &now, 6));
++        assert!(!names_the_same(&now, &now, 8));
++        assert!(names_the_same(&now, &now, 7));
++    }
++
++    /// The words and the places are read and written by an entry's index
++    /// in the same build: a list before whose sizes are not a whole build's
++    /// for the table does not carry either.
++    #[test]
++    fn words_or_places_of_another_size_do_not_carry() {
++        assert!(sized_for(7, 7, 7));
++        assert!(sized_for(0, 1, 1));
++        assert!(!sized_for(7, 6, 6));
++        assert!(!sized_for(7, 8, 8));
++        assert!(!sized_for(7, 7, 6));
++        assert!(!sized_for(0, 0, 0));
++    }
++}
++
+ #[cfg(test)]
+@@ -2241,2 +2292,23 @@ fn rects_scratch_len(rects: u64, factor: u64, stride: u64) -> Option<u64> {
+ 
++/// Whether a list can be built from the list before it ([`State::stand`]):
++/// the layout, read now, names the same entries in the same order (each
++/// its index and class), and the list before holds a record for each. The
++/// last is the list's own invariant, and a list that breaks it is built
++/// whole: a build from it would read and write records it does not have.
++fn names_the_same(entries: &[u32], before: &[u32], records: usize) -> bool {
++    const SHAPE: u32 = crate::tablefill::INDEX | 3 << crate::tablefill::CLASS_SHIFT;
++    entries.len() == before.len()
++        && records == entries.len()
++        && entries.iter().zip(before).all(|(e, old)| (e ^ old) & SHAPE == 0)
++}
++
++/// Whether the words of the list before, and the places of their entries,
++/// are sized as a whole build sizes them for a table of `count` slots (a
++/// word and a place for each slot, one of each for an empty table). A build
++/// from the list before reads and writes both by an entry's index, so a
++/// list whose sizes are others is built whole, as one short of records is.
++fn sized_for(count: u32, words: usize, at: usize) -> bool {
++    words == count.max(1) as usize && at == words
++}
++
+ fn set(roots: &mut Vec<Root>, slot: u32, root: Root) {
+@@ -5566,7 +5638,21 @@ impl State {
+             let count = tablefill::entries(described, &mut built.entries)?;
+-            const SHAPE: u32 = tablefill::INDEX | 3 << tablefill::CLASS_SHIFT;
++            if from_before
++                && built.entries.len() == built.before.len()
++                && (built.records.len() != built.entries.len()
++                    || !sized_for(count, built.words.len(), built.at.len()))
++            {
++                // (Issue 3844: such a build wrote a record past the end.)
++                once!(
++                    entries = built.entries.len(),
++                    records = built.records.len(),
++                    words = built.words.len(),
++                    at = built.at.len(),
++                    count,
++                    "descriptor tables: the list before is short of a record, a word or a place for some entry; built whole (said once)"
++                );
++            }
+             let from_before = from_before
+                 && count == built.count
+-                && built.entries.len() == built.before.len()
+-                && built.entries.iter().zip(&built.before).all(|(e, old)| (e ^ old) & SHAPE == 0);
++                && names_the_same(&built.entries, &built.before, built.records.len())
++                && sized_for(count, built.words.len(), built.at.len());
+             if !from_before {
