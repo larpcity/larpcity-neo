@@ -60,6 +60,12 @@ The texture layout code follows AMD's addrlib as shipped in Mesa under `src/amd/
 
 The XMA decoder follows FFmpeg's `libavcodec/wmaprodec.c`, and its tables are converted from `libavcodec/wmaprodata.h`. FFmpeg is licensed under LGPL-2.1-or-later; this derived code is used here under GPL-3.0-or-later, as that licence permits. FFmpeg: https://ffmpeg.org, copyright the FFmpeg developers; the authors of those two files are named in their headers upstream.
 
+### NVIDIA Image Scaling SDK 1.0.3 (`src/gpu/nis`)
+
+`NIS_Main.hlsl` and `NIS_Scaler.h`, unchanged, compiled at run time for the sharpening pass on DLSS's picture (`src/gpu/sharpen_win.cpp`). MIT. Full text: `src/gpu/nis/LICENSE.txt`.
+
+    Copyright(c) 2022 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+
 ## Linked into `larp.exe` from outside this tree
 
 ### LarpCity (`third_party/larp`, a git submodule)
