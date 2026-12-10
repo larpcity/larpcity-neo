@@ -237,6 +237,23 @@ target_sources(larp_gpu PRIVATE src/gpu/finals.cpp $<$<PLATFORM_ID:Windows>:src/
 
 # pager.rs.
 target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/pager_win.cpp>)
+target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/sharpen_win.cpp>)
+# NVIDIA Image Scaling's sources (src/gpu/nis, MIT) become C arrays for the sharpening pass.
+if(WIN32)
+  foreach(nis_part main scaler)
+    if(nis_part STREQUAL "main")
+      set(nis_in ${PROJECT_SOURCE_DIR}/src/gpu/nis/NIS_Main.hlsl)
+    else()
+      set(nis_in ${PROJECT_SOURCE_DIR}/src/gpu/nis/NIS_Scaler.h)
+    endif()
+    set(nis_out ${CMAKE_BINARY_DIR}/gen/nis_${nis_part}.cpp)
+    add_custom_command(OUTPUT ${nis_out}
+      COMMAND ${CMAKE_COMMAND} -DIN=${nis_in} -DOUT=${nis_out} -DNAME=larp_nis_${nis_part}
+              -P ${PROJECT_SOURCE_DIR}/cmake/Embed.cmake
+      DEPENDS ${nis_in} ${PROJECT_SOURCE_DIR}/cmake/Embed.cmake)
+    target_sources(larp_gpu PRIVATE ${nis_out})
+  endforeach()
+endif()
 
 # allocators.rs and poolheap.rs.
 target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/allocators_win.cpp>
@@ -509,7 +526,8 @@ if(LARP_TESTS)
     tests/unit/gpu/texevents_registry_test.cpp tests/unit/gpu/shadow_test.cpp
     tests/unit/gpu/mips_test.cpp tests/unit/gpu/regions_test.cpp
     tests/unit/gpu/bufobj_test.cpp tests/unit/gpu/shadow_table_test.cpp
-    tests/unit/gpu/shadow_copy_test.cpp tests/unit/gpu/shadow_lookup_test.cpp)
+    tests/unit/gpu/shadow_copy_test.cpp tests/unit/gpu/shadow_lookup_test.cpp
+    tests/unit/gpu/sharpen_test.cpp)
   # larp-gpu: host.rs.
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_copies_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_pure_test.cpp)
