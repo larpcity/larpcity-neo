@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <format>
 #include <utility>
 
@@ -13,6 +14,10 @@
 #include "larp/hle/modules/apu.h"
 #include "larp/hle/modules/xmem.h"
 #include "larp/hle/settings.h"
+
+#if defined(_WIN32)
+#include <windows.h>
+#endif
 
 #if defined(LARP_RUST_GPU)
 #include "larp/ffi/gpu_rust.h"
@@ -36,6 +41,33 @@ void say(std::format_string<A...> fmt, A&&... a) {
 }
 
 #if defined(LARP_RUST_GPU)
+
+// larp.exe's folder (run.rs's `current_exe().parent()`); empty if unknown.
+std::filesystem::path exe_folder() {
+#if defined(_WIN32)
+  std::wstring exe(32768, L'\0');
+  const DWORD n = GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size()));
+  if (n == 0 || n >= exe.size()) return {};
+  exe.resize(n);
+  return std::filesystem::path(exe).parent_path();
+#else
+  return {};
+#endif
+}
+
+// What to say where neither the `fsr` nor the `dlss` folder is in `exe_dir`
+// (run.rs's `runtimes_hint`, #4191): then there is no upscaler or frame
+// generation of the layer's. Neo has no UPDATE package (pack.py: FULL only),
+// so its words are not upstream's: a folder missing is a zip half extracted.
+const char* runtimes_hint(const std::filesystem::path& exe_dir) {
+  if (exe_dir.empty()) return nullptr;
+  std::error_code ec;
+  if (std::filesystem::is_directory(exe_dir / "fsr", ec) || std::filesystem::is_directory(exe_dir / "dlss", ec)) {
+    return nullptr;
+  }
+  return "neither an fsr nor a dlss folder is beside larp.exe: the Neo zip carries both in its bin folder; extract the "
+         "whole zip again";
+}
 
 std::string why(const Error& e) {
   if (e.hr != 0) return std::format("{} ({:#x})", errc_text(e.code), static_cast<u32>(e.hr));
@@ -230,6 +262,10 @@ std::optional<std::string> dlss([[maybe_unused]] std::string_view blake3_hex,
   }
   if (!ready) {
     not_used("neither DLSS, FSR nor DittoSR is there");
+    // #4191: frame generation goes by the layer's upscaler, and the menu
+    // still takes it; said here, with which folders are missing.
+    say("dlss           no frame generation in this run either: it goes by the layer's upscaler");
+    if (const char* hint = runtimes_hint(exe_folder())) say("dlss           {}", hint);
     return std::nullopt;
   }
   // The imports first: only the FidelityFX path calls them, and it is not

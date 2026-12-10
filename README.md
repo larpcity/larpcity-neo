@@ -40,14 +40,14 @@ The Rust code is the source of the regular LarpCity at commit [`06c7b857`](https
 | Window title | starts with `LarpCity Neo` | shows `LarpCity v1.2.x` |
 | First lines of `play.log` | `larp build neo-t<N> (<commit>)` (Test N) and `LarpCity Neo is the C++ edition, separate from the regular LarpCity 1.2.x builds` | a `larp build v1.2.x` line |
 | Default folders when started by hand | `%LOCALAPPDATA%\larp-neo\{cache,data}` | `%LOCALAPPDATA%\larp\{cache,data}` |
-| Shader and pipeline cache | its own folder. Tests 1 and 2 reuse a copy of a v1.2.5 / v1.2.6-rc.x cache; a test whose notes say "Shader cache impact: FULL" rebuilds it at the first start | |
-| `nv-profile`, `zip-logs`, `inspect`, `translate` and the other tool commands | not yet | yes |
+| Shader and pipeline cache | its own folder, `LarpNeo\cache`. Since Test 3 it is not the regular builds' (Neo carries shader fixes merged in larp after v1.2.6-rc.2); a test whose notes say "Shader cache impact: FULL" rebuilds it at the first start, the others can reuse the cache of the test before (copy its `cache` folder) | |
+| Tool commands | `zip-logs`, `nv-profile` and `inspect`; not yet `translate`, `census`, `lib-exports`, `shader-info` | yes |
 | F10 settings menu in the game | the classic panel, English only; its Controls tab does not write `controls.ini` yet | yes |
-| Mods loader, trainer | not yet | yes |
+| Mods loader, trainer | the mods loader; no trainer yet | yes |
 | Languages | English | many |
 | Controllers | XInput; PlayStation pads through SDL3 (no trigger rumble, adaptive triggers or light bar) | XInput, native DualSense |
 
-Because the GPU and shader code is the released one, the picture is meant to be the same as v1.2.6-rc.2 (the AMD build: as `v1.2.4-amd`). Everything around it is new code.
+Because the GPU and shader code is the released one, the picture is meant to be the same as v1.2.6-rc.2 (the AMD build: as `v1.2.4-amd`), with the fixes Neo carries from later larp (`patches/rust`, such as v1.3.0's fix of the bumper flicker with DLSS frame generation). Everything around it is new code.
 
 ## Using a Neo build
 
@@ -77,6 +77,7 @@ cmake --build --preset msvc-release
 ctest --test-dir ..\larpcity-neo-build\msvc-release --output-on-failure
 ```
 
+- Visual Studio 18 (MSVC 19.50 and newer) miscompiles `src/formats/deflate.cpp` at `/O2` (issue #28): `CMakeLists.txt` builds that one file without the compiler's SSA optimizer there, and `larp run` checks the decoder at its start and stops with a message if it is broken.
 - The build tree is `..\larpcity-neo-build\<preset>`, beside the checkout (`CMakePresets.json`), not inside it. A checkout or build folder whose path has spaces in it works.
 - `third_party/larp` must be the submodule's checkout (`git submodule update --init` if you cloned without `--recurse-submodules`). Another checkout of larp at `06c7b857` can be named with `-DLARP_RUST_RELEASE_DIR=<path>`. With another commit the shader cache no longer matches the released builds'.
 - `patches/rust` holds Neo's changes to the Rust source as a patch series: fixes merged in larp after the pinned commit, and Neo's own changes, each behind a switch. The build applies it to a copy in the build folder (`ffi-src-release`), never to `third_party/larp`; it needs `git` on the PATH. `-DLARP_RUST_PATCHES=OFF` builds the source as released. Some patches change the shader cache key (`Cache: FULL` in their header): a build with them does not share a cache with the released builds. See `patches/rust/README.md`.

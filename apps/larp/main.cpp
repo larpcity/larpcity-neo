@@ -1,6 +1,6 @@
 // `larp`: the command-line front end (port of apps/larp main.rs; the
-// commands the C++ build has so far are `run`, `config`, `zip-logs` and
-// `nv-profile`).
+// commands the C++ build has so far are `run`, `config`, `zip-logs`,
+// `nv-profile` and `inspect`).
 //
 // Every command reads the user's own files and writes only to stdout or to
 // the user's cache and data directories (outside the repository); `zip-logs`
@@ -23,6 +23,7 @@
 #include "edition.h"
 #include "graphics_mode.h"
 #include "host_name.h"
+#include "inspect.h"
 #include "larp/core/config.h"
 #include "larp/core/log.h"
 #include "mods.h"
@@ -149,6 +150,9 @@ int wmain(int argc, wchar_t** argv) {
       break;
     case app::Command::NvProfile:
       code = app::nvprofile::run(cli->nv_profile);
+      break;
+    case app::Command::Inspect:
+      code = app::inspect::run(cli->inspect);
       break;
     case app::Command::Run: {
       // As main.rs: the mod alias first, then the driver's shader heap, and
