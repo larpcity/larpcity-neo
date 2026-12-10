@@ -200,6 +200,7 @@ bool stale_page(const std::vector<u64>& copied, usize base, usize page, u64 writ
 }  // namespace
 
 void set_copy_hooks(const CopyHooks& hooks) noexcept { g_hooks = hooks; }
+const CopyHooks& copy_hooks() noexcept { return g_hooks; }
 
 void set_wide_hooks(const WideHooks& hooks) noexcept {
   g_frame_thread.store(hooks.frame_thread, std::memory_order_release);

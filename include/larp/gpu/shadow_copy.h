@@ -96,6 +96,8 @@ struct CopyHooks {
   void (*note_readback)(void* list, const ShadowRef& copy, usize address, usize len) = nullptr;
 };
 void set_copy_hooks(const CopyHooks& hooks) noexcept;
+// The table in use (read it, change entries, set it back: set_copy_hooks takes a whole table).
+[[nodiscard]] const CopyHooks& copy_hooks() noexcept;
 
 // Of a copy in the card's memory: the rest of it.
 struct Card {
