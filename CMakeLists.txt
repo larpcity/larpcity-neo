@@ -196,7 +196,36 @@ target_sources(larp_gpu PRIVATE src/gpu/output_mode.cpp src/gpu/dof.cpp src/gpu/
   src/gpu/shadow_lookup.cpp)
 
 # larp-gpu's draw.rs (design/PROGRESS.md row 17zo on), in steps.
-target_sources(larp_gpu PRIVATE src/gpu/draw.cpp src/gpu/draw_copies.cpp src/gpu/draw_set.cpp src/gpu/draw_prep.cpp src/gpu/draw_ready.cpp $<$<PLATFORM_ID:Windows>:src/gpu/draw_lists.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/draw_tables.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/draw_entries.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/draw_heap.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/draw_roots.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/draw_bind.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/draw_dispatch.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/draw_win.cpp>)
+# fsr.rs (gpu-mods-b fsr-1): FSR and DittoSR in place of the title's FidelityFX upscaler.
+target_sources(larp_gpu PRIVATE src/gpu/fsr.cpp)
+# fsrfg.rs (gpu-mods-b fsrfg, frame generation f4): FSR's and DittoSR's frame generation contexts.
+target_sources(larp_gpu PRIVATE src/gpu/fsrfg.cpp)
+# dlss.rs part 1 (gpu-mods-b dlss-1): which upscaler answers the title's, and its texts.
+target_sources(larp_gpu PRIVATE src/gpu/dlss.cpp)
+# dlss.rs part 2 (gpu-mods-b dlss-2): NGX and the title's FidelityFX contexts answered by DLSS or FSR.
+target_sources(larp_gpu PRIVATE src/gpu/dlss_ngx.cpp $<$<PLATFORM_ID:Windows>:src/gpu/dlss_install.cpp>)
+# sharpen.rs part 1 (gpu-mods-b sharpen-1): the strength, NIS's constants and source (third_party/nis), the status.
+target_sources(larp_gpu PRIVATE src/gpu/sharpen.cpp src/gpu/sharpen_nis.cpp)
+# sharpen.rs part 2 (gpu-mods-b sharpen-2): the NIS pass on DLSS's picture (Pass, usable, record), install().
+target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/sharpen_pass.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/sharpen_win.cpp>)
+# mvfg.rs (gpu-mods-b mvfg, frame generation f5): the layer's own frame generation (mvfg.hlsl embedded).
+target_sources(larp_gpu PRIVATE src/gpu/mvfg_hlsl.cpp $<$<PLATFORM_ID:Windows>:src/gpu/mvfg.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/mvfg_win.cpp>)
+# slfg.rs part 1 (gpu-mods-b slfg1, frame generation f6a): Streamline's load, slInit and the device hand-over.
+target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/slfg.cpp>)
+# tablefill.rs (gpu-mods-b tablefill).
+target_sources(larp_gpu PRIVATE src/gpu/tablefill.cpp $<$<PLATFORM_ID:Windows>:src/gpu/tablefill_install.cpp>)
+# sparse.rs (gpu-mods-b sparse-1).
+target_sources(larp_gpu PRIVATE src/gpu/sparse.cpp)
+target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/sparse_win.cpp>)
+# titleviews.rs (gpu-mods-b titleviews).
+target_sources(larp_gpu PRIVATE src/gpu/titleviews.cpp $<$<PLATFORM_ID:Windows>:src/gpu/titleviews_win.cpp>)
+# watch.rs (gpu-mods-b watch-1).
+target_sources(larp_gpu PRIVATE src/gpu/watch.cpp)
+target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/watch_win.cpp>)
+# pieces.rs (gpu-mods-b pieces-1).
+target_sources(larp_gpu PRIVATE src/gpu/pieces.cpp)
+target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/pieces_install.cpp>)
+target_sources(larp_gpu PRIVATE src/gpu/draw.cpp src/gpu/draw_copies.cpp src/gpu/draw_set.cpp src/gpu/draw_prep.cpp src/gpu/draw_ready.cpp $<$<PLATFORM_ID:Windows>:src/gpu/draw_lists.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/draw_tables.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/draw_entries.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/draw_heap.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/draw_roots.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/draw_bind.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/draw_dispatch.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/draw_draw.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/draw_rects.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/draw_indirect.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/draw_install.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/draw_win.cpp>)
 
 # larp-gpu's host.rs (design/PROGRESS.md, the gpu-host rows), in steps.
 target_sources(larp_gpu PRIVATE src/gpu/host_copies.cpp)
@@ -208,6 +237,89 @@ target_sources(larp_gpu PRIVATE src/gpu/host_adapter.cpp $<$<PLATFORM_ID:Windows
 target_sources(larp_gpu PRIVATE src/gpu/host.cpp $<$<PLATFORM_ID:Windows>:src/gpu/host_win.cpp>)
 target_sources(larp_gpu PRIVATE src/gpu/host_answers.cpp)
 target_sources(larp_gpu PRIVATE src/gpu/host_buffers.cpp $<$<PLATFORM_ID:Windows>:src/gpu/host_buffers_win.cpp>)
+target_sources(larp_gpu PRIVATE src/gpu/host_shared.cpp)
+target_sources(larp_gpu PRIVATE src/gpu/host_card.cpp)
+target_sources(larp_gpu PRIVATE src/gpu/host_hooks.cpp)
+target_sources(larp_gpu PRIVATE src/gpu/host_memory.cpp $<$<PLATFORM_ID:Windows>:src/gpu/host_memory_win.cpp>)
+target_sources(larp_gpu PRIVATE src/gpu/host_list.cpp $<$<PLATFORM_ID:Windows>:src/gpu/host_list_win.cpp>)
+target_sources(larp_gpu PRIVATE src/gpu/host_list_hooks.cpp)
+target_sources(larp_gpu PRIVATE src/gpu/host_scratch.cpp $<$<PLATFORM_ID:Windows>:src/gpu/host_scratch_win.cpp>)
+target_sources(larp_gpu PRIVATE src/gpu/host_defer.cpp $<$<PLATFORM_ID:Windows>:src/gpu/host_defer_win.cpp>)
+target_sources(larp_gpu PRIVATE src/gpu/host_batch.cpp)
+target_sources(larp_gpu PRIVATE src/gpu/host_touch.cpp)
+target_sources(larp_gpu PRIVATE src/gpu/host_flights.cpp)
+target_sources(larp_gpu PRIVATE src/gpu/host_plan.cpp)
+target_sources(larp_gpu PRIVATE src/gpu/host_backs.cpp $<$<PLATFORM_ID:Windows>:src/gpu/host_backs_win.cpp>)
+target_sources(larp_gpu PRIVATE src/gpu/host_settle.cpp)
+target_sources(larp_gpu PRIVATE src/gpu/host_cardwork.cpp src/gpu/host_cardwork_hlsl.cpp
+  $<$<PLATFORM_ID:Windows>:src/gpu/host_cardwork_win.cpp>)
+target_sources(larp_gpu PRIVATE src/gpu/host_relay.cpp $<$<PLATFORM_ID:Windows>:src/gpu/host_relay_win.cpp>)
+target_sources(larp_gpu PRIVATE src/gpu/host_late.cpp)
+target_sources(larp_gpu PRIVATE src/gpu/host_land.cpp)
+target_sources(larp_gpu PRIVATE src/gpu/host_lists.cpp
+  $<$<PLATFORM_ID:Windows>:src/gpu/host_lists_win.cpp>)
+target_sources(larp_gpu PRIVATE src/gpu/host_meter.cpp $<$<PLATFORM_ID:Windows>:src/gpu/host_meter_win.cpp>)
+target_sources(larp_gpu PRIVATE src/gpu/host_planes.cpp $<$<PLATFORM_ID:Windows>:src/gpu/host_planes_win.cpp>)
+target_sources(larp_gpu PRIVATE src/gpu/host_present.cpp $<$<PLATFORM_ID:Windows>:src/gpu/host_present_win.cpp>)
+target_sources(larp_gpu PRIVATE src/gpu/host_show.cpp $<$<PLATFORM_ID:Windows>:src/gpu/host_show_win.cpp>)
+target_sources(larp_gpu PRIVATE src/gpu/host_window.cpp $<$<PLATFORM_ID:Windows>:src/gpu/host_window_win.cpp>)
+target_sources(larp_gpu PRIVATE src/gpu/host_gone.cpp $<$<PLATFORM_ID:Windows>:src/gpu/host_gone_win.cpp>)
+
+# larp-gpu's queues.rs and slotfree.rs (gpu-mods-c), in steps.
+target_sources(larp_gpu PRIVATE src/gpu/queues.cpp src/gpu/slotfree.cpp $<$<PLATFORM_ID:Windows>:src/gpu/slotfree_win.cpp>)
+target_sources(larp_gpu PRIVATE src/gpu/cardzones.cpp src/gpu/cardzones_list.cpp src/gpu/cardzones_install.cpp $<$<PLATFORM_ID:Windows>:src/gpu/cardzones_win.cpp>)
+target_sources(larp_gpu PRIVATE src/gpu/copyback_buffers.cpp $<$<PLATFORM_ID:Windows>:src/gpu/copyback_buffers_win.cpp>)
+target_sources(larp_gpu PRIVATE src/gpu/copyback_readbacks.cpp $<$<PLATFORM_ID:Windows>:src/gpu/copyback_readbacks_win.cpp>)
+target_sources(larp_gpu PRIVATE src/gpu/copyback.cpp $<$<PLATFORM_ID:Windows>:src/gpu/copyback_win.cpp>)
+# dlssfg.rs part 1 (gpu-mods-c f1): frame generation's pure side.
+target_sources(larp_gpu PRIVATE src/gpu/dlssfg.cpp $<$<PLATFORM_ID:Windows>:src/gpu/dlssfg_win.cpp>)
+# dlssfg.rs part 2 (gpu-mods-c f2): the frame's inputs.
+target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/dlssfg_inputs.cpp>)
+# dlssfg.rs part 3a (gpu-mods-c f3a): prepare, each generator asked whether it is there.
+target_sources(larp_gpu PRIVATE src/gpu/dlssfg_prepare.cpp)
+# dlssfg.rs part 3b (gpu-mods-c f3b): the generators' features, their making and NGX's evaluation.
+target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/dlssfg_feature.cpp>)
+# dlssfg.rs part 3c (gpu-mods-c f3c): the presenting side.
+target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/dlssfg_presenting.cpp>)
+# dlssfg.rs part 3d1 (gpu-mods-c f3d1): the switch, before_resize and the pacer.
+target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/dlssfg_switch.cpp>)
+# indirect.rs (gpu-mods-a-1): the argument clamp.
+target_sources(larp_gpu PRIVATE src/gpu/indirect.cpp $<$<PLATFORM_ID:Windows>:src/gpu/indirect_win.cpp>)
+# safecopy.rs (gpu-mods-a-2): reads of title memory in place.
+target_sources(larp_gpu PRIVATE src/gpu/safecopy.cpp $<$<PLATFORM_ID:Windows>:src/gpu/safecopy_win.cpp>
+  $<$<PLATFORM_ID:Windows>:src/gpu/safecopy_read.asm>)
+# texture.rs (gpu-mods-a-3): what the host writes into the title's textures, and whether title memory is there.
+target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/texture_win.cpp>
+  $<$<PLATFORM_ID:Windows>:src/gpu/texture_alias.cpp> $<$<PLATFORM_ID:Windows>:src/gpu/texture_alias_win.cpp>)
+# fillclose.rs (gpu-mods-a-5): fills of table constant views done at the list's close.
+target_sources(larp_gpu PRIVATE src/gpu/fillclose.cpp)
+# formatviews.rs (gpu-mods-a-6): views of a texture in another format.
+target_sources(larp_gpu PRIVATE src/gpu/formatviews.cpp $<$<PLATFORM_ID:Windows>:src/gpu/formatviews_win.cpp>)
+# shader_replace.rs (gpu-mods-d-1): the replacements' declarations (.views, .interface, keys, texts).
+target_sources(larp_gpu PRIVATE src/gpu/shader_replace.cpp $<$<PLATFORM_ID:Windows>:src/gpu/shader_replace_win.cpp>)
+# shader_replace.rs's folder (gpu-mods-d-2): paths, reading and checks, identity, open.
+target_sources(larp_gpu PRIVATE src/gpu/shader_replace_folder.cpp)
+# shader_replace.rs's use of it (gpu-mods-d-3): apply, without_translation, install().
+target_sources(larp_gpu PRIVATE src/gpu/shader_replace_apply.cpp)
+# wcheap.rs (gpu-mods-d-4): the title's write-combined heap, taken buffers, install().
+target_sources(larp_gpu PRIVATE src/gpu/wcheap.cpp)
+# capture.rs (gpu-mods-d-5): presented frames saved as PNG files, install().
+target_sources(larp_gpu PRIVATE src/gpu/capture.cpp $<$<PLATFORM_ID:Windows>:src/gpu/capture_win.cpp>)
+# bvh.rs (gpu-mods-a-7): the console's ray-tracing structure builder at its API boundary.
+target_sources(larp_gpu PRIVATE src/gpu/bvh.cpp $<$<PLATFORM_ID:Windows>:src/gpu/bvh_win.cpp>)
+# rt.rs (gpu-mods-a-8..): host ray-tracing structures in place of the console's; rt-2, the description side.
+target_sources(larp_gpu PRIVATE src/gpu/rt.cpp $<$<PLATFORM_ID:Windows>:src/gpu/rt_win.cpp>)
+# rt-3: the positions' pool, the prebuilt structures' slabs, the title's structure memory's blocks.
+target_sources(larp_gpu PRIVATE src/gpu/rt_memory.cpp $<$<PLATFORM_ID:Windows>:src/gpu/rt_memory_win.cpp>)
+# rt-4: Ready (made once), the pool's passes, the empty top level, buffers and our passes' HLSL.
+target_sources(larp_gpu PRIVATE src/gpu/rt_ready.cpp src/gpu/rt_ready_hlsl.cpp
+  $<$<PLATFORM_ID:Windows>:src/gpu/rt_ready_win.cpp>)
+# rt-5a: the map of host structures, the post-build slots, the bottom levels alive and the records' ends.
+target_sources(larp_gpu PRIVATE src/gpu/rt_map.cpp $<$<PLATFORM_ID:Windows>:src/gpu/rt_map_win.cpp>)
+# rt-5b: structure views bound, the view-heap slots shown and remade, the per-program counts.
+target_sources(larp_gpu PRIVATE src/gpu/rt_show.cpp $<$<PLATFORM_ID:Windows>:src/gpu/rt_show_win.cpp>)
+# rt-6: the builder's build, rehydrate and copy calls answered by host structures (the jobs).
+target_sources(larp_gpu PRIVATE src/gpu/rt_jobs.cpp $<$<PLATFORM_ID:Windows>:src/gpu/rt_jobs_win.cpp>)
 
 # larp-gpu's memory-management cluster (design/PROGRESS.md rows 17zc on): hostmem.rs, cardmem.rs and texheap.rs.
 target_sources(larp_gpu PRIVATE $<$<PLATFORM_ID:Windows>:src/gpu/hostmem_win.cpp>
@@ -522,10 +634,68 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_answers_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_buffers_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_shared_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_card_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_hooks_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_memory_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_list_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_list_open_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_list_hooks_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_scratch_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_defer_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_batch_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_touch_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_flights_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_plan_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_backs_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_settle_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_late_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_cardwork_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_relay_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_hand_back_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_land_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_lists_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_meter_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_planes_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_present_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_show_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_window_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/host_gone_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/indirect_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/safecopy_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/texture_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/texture_alias_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/fillclose_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/formatviews_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/shader_replace_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/shader_replace_apply_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/wcheap_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/capture_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/bvh_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/rt_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/rt_memory_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/rt_ready_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/rt_map_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/rt_show_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/rt_jobs_test.cpp)
   # larp-gpu's memory-management cluster.
   target_sources(larp_unit PRIVATE tests/unit/gpu/cardmem_test.cpp)
   # larp-gpu: draw.rs.
-  target_sources(larp_unit PRIVATE tests/unit/gpu/draw_test.cpp tests/unit/gpu/draw_copies_test.cpp tests/unit/gpu/draw_set_test.cpp tests/unit/gpu/draw_prep_test.cpp tests/unit/gpu/draw_ready_test.cpp tests/unit/gpu/draw_lists_test.cpp tests/unit/gpu/draw_tables_test.cpp tests/unit/gpu/draw_entries_test.cpp tests/unit/gpu/draw_heap_test.cpp tests/unit/gpu/draw_roots_test.cpp tests/unit/gpu/draw_bind_test.cpp tests/unit/gpu/draw_dispatch_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/fsr_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/fsrfg_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/dlss_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/dlss_ngx_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/sharpen_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/sharpen_pass_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/mvfg_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/slfg_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/tablefill_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/sparse_test.cpp)
+  target_sources(larp_unit PRIVATE $<$<PLATFORM_ID:Windows>:tests/unit/gpu/sparse_install_test.cpp>)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/titleviews_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/watch_test.cpp $<$<PLATFORM_ID:Windows>:tests/unit/gpu/watch_install_test.cpp>)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/pieces_test.cpp $<$<PLATFORM_ID:Windows>:tests/unit/gpu/pieces_install_test.cpp>)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/draw_test.cpp tests/unit/gpu/draw_copies_test.cpp tests/unit/gpu/draw_set_test.cpp tests/unit/gpu/draw_prep_test.cpp tests/unit/gpu/draw_ready_test.cpp tests/unit/gpu/draw_lists_test.cpp tests/unit/gpu/draw_tables_test.cpp tests/unit/gpu/draw_entries_test.cpp tests/unit/gpu/draw_heap_test.cpp tests/unit/gpu/draw_roots_test.cpp tests/unit/gpu/draw_bind_test.cpp tests/unit/gpu/draw_dispatch_test.cpp tests/unit/gpu/draw_draw_test.cpp tests/unit/gpu/draw_rects_test.cpp tests/unit/gpu/draw_indirect_test.cpp tests/unit/gpu/draw_install_test.cpp)
   # larp-gpu: the frame-presentation modules.
   target_sources(larp_unit PRIVATE tests/unit/gpu/mfg_test.cpp
     tests/unit/gpu/framewaits_test.cpp tests/unit/gpu/planes_test.cpp
@@ -560,6 +730,18 @@ if(LARP_TESTS)
   # `larp nv-profile` on a driver of the test's own: none reaches nvapi64.dll.
   target_sources(larp_unit PRIVATE tests/unit/apps/nvprofile_test.cpp apps/larp/nvprofile.cpp)
   target_sources(larp_unit PRIVATE tests/unit/apps/shader_info_test.cpp apps/larp/shader_info.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/slotfree_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/cardzones_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/cardzones_install_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/copyback_buffers_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/copyback_readbacks_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/copyback_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/dlssfg_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/dlssfg_inputs_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/dlssfg_prepare_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/dlssfg_feature_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/dlssfg_presenting_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/gpu/dlssfg_switch_test.cpp)
   add_test(NAME larp_unit COMMAND larp_unit)
 
   add_executable(pe_inspect tools/pe_inspect.cpp)
@@ -739,6 +921,79 @@ if(LARP_TESTS)
   # larp-gpu output_mode.rs, hdr.rs, hud_layout.rs, tdr.rs, nvapi.rs, dof.rs and ownedslab.rs vs the Rust:
   # 1,000 of 25,000 cases (tools/refdiff_gpu.cpp).
   target_sources(refdiff PRIVATE tools/refdiff_gpu.cpp)
+  # queues.rs's one-queue flag and slotfree.rs's freed view slots (tools/refdiff_gpu_queues_slotfree.cpp), 2,000
+  # of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_queues_slotfree.cpp)
+  add_test(NAME refdiff_gpu_queues_slotfree COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-queues-slotfree -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_queues_slotfree_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_queues_slotfree_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # cardzones.rs's sums (tools/refdiff_gpu_cardzones_sums.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_cardzones_sums.cpp)
+  add_test(NAME refdiff_gpu_cardzones_sums COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-cardzones-sums -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_cardzones_sums_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_cardzones_sums_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # cardzones.rs's list side (tools/refdiff_gpu_cardzones_list.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_cardzones_list.cpp)
+  add_test(NAME refdiff_gpu_cardzones_list COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-cardzones-list -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_cardzones_list_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_cardzones_list_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # copyback/buffers.rs (tools/refdiff_gpu_copyback_buffers.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_copyback_buffers.cpp)
+  add_test(NAME refdiff_gpu_copyback_buffers COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-copyback-buffers -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_copyback_buffers_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_copyback_buffers_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # copyback/readbacks.rs (tools/refdiff_gpu_copyback_readbacks.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_copyback_readbacks.cpp)
+  add_test(NAME refdiff_gpu_copyback_readbacks COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-copyback-readbacks -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_copyback_readbacks_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_copyback_readbacks_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # copyback.rs (tools/refdiff_gpu_copyback.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_copyback.cpp)
+  add_test(NAME refdiff_gpu_copyback COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-copyback -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_copyback_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_copyback_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # dlssfg.rs's pure side (tools/refdiff_gpu_dlssfg_pure.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_dlssfg_pure.cpp)
+  add_test(NAME refdiff_gpu_dlssfg_pure COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-dlssfg-pure -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_dlssfg_pure_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_dlssfg_pure_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # dlssfg.rs's inputs (tools/refdiff_gpu_dlssfg_inputs.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_dlssfg_inputs.cpp)
+  add_test(NAME refdiff_gpu_dlssfg_inputs COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-dlssfg-inputs -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_dlssfg_inputs_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_dlssfg_inputs_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # dlssfg.rs's prepare (tools/refdiff_gpu_dlssfg_prepare.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_dlssfg_prepare.cpp)
+  add_test(NAME refdiff_gpu_dlssfg_prepare COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-dlssfg-prepare -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_dlssfg_prepare_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_dlssfg_prepare_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # dlssfg.rs's feature (tools/refdiff_gpu_dlssfg_feature.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_dlssfg_feature.cpp)
+  add_test(NAME refdiff_gpu_dlssfg_feature COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-dlssfg-feature -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_dlssfg_feature_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_dlssfg_feature_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # dlssfg.rs's presenting side (tools/refdiff_gpu_dlssfg_presenting.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_dlssfg_presenting.cpp)
+  add_test(NAME refdiff_gpu_dlssfg_presenting COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-dlssfg-presenting -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_dlssfg_presenting_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_dlssfg_presenting_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # dlssfg.rs's switch, forget_inputs, before_resize and pacer (tools/refdiff_gpu_dlssfg_switch.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_dlssfg_switch.cpp)
+  add_test(NAME refdiff_gpu_dlssfg_switch COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-dlssfg-switch -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_dlssfg_switch_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_dlssfg_switch_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # The frame-presentation modules' modes (tools/refdiff_gpu_present.cpp), 2,000 of 30,000 cases each.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_present.cpp)
   # larp-gpu mfg.rs (the switch, the architectures, the policy and its notes, PE images and their gates) vs the Rust.
@@ -884,6 +1139,370 @@ if(LARP_TESTS)
   add_test(NAME refdiff_gpu_host_buffers COMMAND ${CMAKE_COMMAND}
     -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-buffers -DARGS=2000
     -DOUT=${PROJECT_BINARY_DIR}/gpu_host_buffers_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_buffers_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's shared and card-mapped host buffers (tools/refdiff_gpu_host_shared.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_shared.cpp)
+  add_test(NAME refdiff_gpu_host_shared COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-shared -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_shared_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_shared_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's buffers in the card's memory shaders write (tools/refdiff_gpu_host_card.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_card.cpp)
+  add_test(NAME refdiff_gpu_host_card COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-card -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_card_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_card_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's part of shadow's hook tables (tools/refdiff_gpu_host_hooks.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_hooks.cpp)
+  add_test(NAME refdiff_gpu_host_hooks COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-hooks -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_hooks_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_hooks_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's reads and writes of title memory (tools/refdiff_gpu_host_memory.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_memory.cpp)
+  add_test(NAME refdiff_gpu_host_memory COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-memory -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_memory_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_memory_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's HostList: the textures a list names, its twins and marks (tools/refdiff_gpu_host_list.cpp),
+  # 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_list.cpp)
+  add_test(NAME refdiff_gpu_host_list COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-list -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_list_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_list_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's HostList opened, closed, reset and released, its prelude and markers
+  # (tools/refdiff_gpu_host_list2.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_list2.cpp)
+  add_test(NAME refdiff_gpu_host_list2 COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-list2 -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_list2_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_list2_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's lists' scratch chunks, uploads, indirect budget and indirect scratch
+  # (tools/refdiff_gpu_host_scratch.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_scratch.cpp)
+  add_test(NAME refdiff_gpu_host_scratch COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-scratch -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_scratch_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_scratch_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's Deferred, a list's submission-time work (tools/refdiff_gpu_host_defer.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_defer.cpp)
+  add_test(NAME refdiff_gpu_host_defer COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-defer -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_defer_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_defer_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's Batch and HostList::run_deferred, a submission's steps and refreshes (tools/refdiff_gpu_host_batch.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_batch.cpp)
+  add_test(NAME refdiff_gpu_host_batch COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-batch -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_batch_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_batch_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's touch algebra, the order between the host queues' submissions (tools/refdiff_gpu_host_touch.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_touch.cpp)
+  add_test(NAME refdiff_gpu_host_touch COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-touch -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_touch_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_touch_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's line of flights, the submissions the card has not run yet (tools/refdiff_gpu_host_flights.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_flights.cpp)
+  add_test(NAME refdiff_gpu_host_flights COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-flights -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_flights_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_flights_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's plan of a submission's card work in queue order (tools/refdiff_gpu_host_plan.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_plan.cpp)
+  add_test(NAME refdiff_gpu_host_plan COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-plan -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_plan_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_plan_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's card constants, defer_fill and copyback's parts of the Deferred (tools/refdiff_gpu_host_backs.cpp),
+  # 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_backs.cpp)
+  add_test(NAME refdiff_gpu_host_backs COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-backs -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_backs_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_backs_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's checks of a submission against the line of flights (tools/refdiff_gpu_host_settle.cpp), 2,000 of
+  # 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_settle.cpp)
+  add_test(NAME refdiff_gpu_host_settle COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-settle -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_settle_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_settle_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's own work on copies in the card's memory: the two shaders' text, the root signatures, the fetch
+  # inside flights' marks and tickets (tools/refdiff_gpu_host_cardwork.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_cardwork.cpp)
+  add_test(NAME refdiff_gpu_host_cardwork COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-cardwork -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_cardwork_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_cardwork_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's card work before and after a submission: make_card_work, make_card_inflight, card_before,
+  # card_results_low, card_done on stand-ins (tools/refdiff_gpu_host_relay.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_relay.cpp)
+  add_test(NAME refdiff_gpu_host_relay COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-relay -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_relay_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_relay_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's landing of what flights did: late_line's texts, declared_writes, hand_back, relay_hand_back,
+  # read_backs (tools/refdiff_gpu_host_late.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_late.cpp)
+  add_test(NAME refdiff_gpu_host_late COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-late -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_late_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_late_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's lists of the host: lists made, own pairs, closed lists, the card's clock, the lists sent ahead
+  # and their pools (tools/refdiff_gpu_host_lists.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_lists.cpp)
+  add_test(NAME refdiff_gpu_host_lists COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-lists -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_lists_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_lists_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's frame meter: plots, headline, the second's and the report's lines, the caption
+  # (tools/refdiff_gpu_host_meter.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_meter.cpp)
+  add_test(NAME refdiff_gpu_host_meter COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-meter -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_meter_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_meter_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's plane pass and twin copies: heap, compiles, pipelines per twin kind and format, the pass's
+  # commands, the copies through a stencil twin's buffer (tools/refdiff_gpu_host_planes.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_planes.cpp)
+  add_test(NAME refdiff_gpu_host_planes COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-planes -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_planes_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_planes_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's swap chain and shown window: the presenter's making, the swap chain's statics and flags, the shown
+  # window's size and DPI, Present results (tools/refdiff_gpu_host_present.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_present.cpp)
+  add_test(NAME refdiff_gpu_host_present COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-present -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_present_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_present_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's Host::present: the presenter made again or resized, frame generation's turn, the copy or draw into
+  # the back buffer, the capture, the overlay, Present (tools/refdiff_gpu_host_present2.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_present2.cpp)
+  add_test(NAME refdiff_gpu_host_present2 COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-present2 -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_present2_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_present2_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's presenter window: its messages, Alt+Enter, the borderless switch, make_window and pump, last_notes
+  # (tools/refdiff_gpu_host_window.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_window.cpp)
+  add_test(NAME refdiff_gpu_host_window COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-window -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_window_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_window_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # host.rs's Gone (a host object's end said through its private data) and the LET_GO diagnostics
+  # (tools/refdiff_gpu_host_gone.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_host_gone.cpp)
+  add_test(NAME refdiff_gpu_host_gone COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-host-gone -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_host_gone_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_host_gone_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # indirect.rs's bounded, layouts and clamp recording (tools/refdiff_gpu_indirect.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_indirect.cpp)
+  add_test(NAME refdiff_gpu_indirect COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-indirect -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_indirect_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_indirect_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # bvh.rs's packed index lengths, structure views, arena entries and hooks (tools/refdiff_gpu_bvh.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_bvh.cpp)
+  add_test(NAME refdiff_gpu_bvh COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-bvh -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_bvh_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_bvh_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # rt.rs's description side and prebuild (tools/refdiff_gpu_rt_prebuild.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_rt_prebuild.cpp)
+  add_test(NAME refdiff_gpu_rt_prebuild COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-rt-prebuild -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_rt_prebuild_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_rt_prebuild_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # rt.rs's pool, slabs and blocks (tools/refdiff_gpu_rt_memory.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_rt_memory.cpp)
+  add_test(NAME refdiff_gpu_rt_memory COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-rt-memory -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_rt_memory_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_rt_memory_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # rt.rs's Ready, passes, buffers and empty top level (tools/refdiff_gpu_rt_ready.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_rt_ready.cpp)
+  add_test(NAME refdiff_gpu_rt_ready COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-rt-ready -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_rt_ready_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_rt_ready_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # rt.rs's map of host structures (tools/refdiff_gpu_rt_map.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_rt_map.cpp)
+  add_test(NAME refdiff_gpu_rt_map COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-rt-map -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_rt_map_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_rt_map_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # rt.rs's map and binding side together (tools/refdiff_gpu_rt_show.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_rt_show.cpp)
+  add_test(NAME refdiff_gpu_rt_show COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-rt-show -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_rt_show_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_rt_show_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # rt.rs's calls in place of the builder's (tools/refdiff_gpu_rt_jobs.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_rt_jobs.cpp)
+  add_test(NAME refdiff_gpu_rt_jobs COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-rt-jobs -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_rt_jobs_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_rt_jobs_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # capture.rs (tools/refdiff_gpu_capture.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_capture.cpp)
+  add_test(NAME refdiff_gpu_capture COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-capture -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_capture_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_capture_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # wcheap.rs (tools/refdiff_gpu_wcheap.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_wcheap.cpp)
+  add_test(NAME refdiff_gpu_wcheap COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-wcheap -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_wcheap_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_wcheap_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # shader_replace.rs's use of the folder (tools/refdiff_gpu_shader_replace_apply.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_shader_replace_apply.cpp)
+  add_test(NAME refdiff_gpu_shader_replace_apply COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-shader-replace-apply -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_shader_replace_apply_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_shader_replace_apply_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # shader_replace.rs's folder (tools/refdiff_gpu_shader_replace_folder.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_shader_replace_folder.cpp)
+  add_test(NAME refdiff_gpu_shader_replace_folder COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-shader-replace-folder -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_shader_replace_folder_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_shader_replace_folder_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # shader_replace.rs's declarations' side (tools/refdiff_gpu_shader_replace.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_shader_replace.cpp)
+  add_test(NAME refdiff_gpu_shader_replace COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-shader-replace -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_shader_replace_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_shader_replace_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # formatviews.rs's pair table, casts_for, casting and counts (tools/refdiff_gpu_formatviews.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_formatviews.cpp)
+  add_test(NAME refdiff_gpu_formatviews COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-formatviews -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_formatviews_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_formatviews_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # fillclose.rs's AtClose (tools/refdiff_gpu_fillclose.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_fillclose.cpp)
+  add_test(NAME refdiff_gpu_fillclose COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-fillclose -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_fillclose_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_fillclose_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # texture.rs's alias (tools/refdiff_gpu_texture_alias.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_texture_alias.cpp)
+  add_test(NAME refdiff_gpu_texture_alias COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-texture-alias -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_texture_alias_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_texture_alias_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # texture.rs's host_written, placed_in_host_written, forget, committed and readable
+  # (tools/refdiff_gpu_texture.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_texture.cpp)
+  add_test(NAME refdiff_gpu_texture COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-texture -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_texture_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_texture_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # safecopy.rs's read and copy_known (tools/refdiff_gpu_safecopy.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_safecopy.cpp)
+  add_test(NAME refdiff_gpu_safecopy COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-safecopy -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_safecopy_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_safecopy_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # draw.rs's State::execute_indirect (tools/refdiff_gpu_draw_indirect.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_draw_indirect.cpp)
+  add_test(NAME refdiff_gpu_draw_indirect COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-draw-indirect -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_draw_indirect_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_draw_indirect_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # fsrfg.rs (tools/refdiff_gpu_fsrfg.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_fsrfg.cpp)
+  add_test(NAME refdiff_gpu_fsrfg COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-fsrfg -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_fsrfg_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_fsrfg_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # fsr.rs (tools/refdiff_gpu_fsr.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_fsr.cpp)
+  add_test(NAME refdiff_gpu_fsr COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-fsr -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_fsr_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_fsr_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # slfg.rs part 1 (tools/refdiff_gpu_slfg_init.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_slfg_init.cpp)
+  add_test(NAME refdiff_gpu_slfg_init COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-slfg-init -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_slfg_init_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_slfg_init_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # mvfg.rs (tools/refdiff_gpu_mvfg.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_mvfg.cpp)
+  add_test(NAME refdiff_gpu_mvfg COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-mvfg -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_mvfg_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_mvfg_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # sharpen.rs part 2 (tools/refdiff_gpu_sharpen_pass.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_sharpen_pass.cpp)
+  add_test(NAME refdiff_gpu_sharpen_pass COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-sharpen-pass -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_sharpen_pass_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_sharpen_pass_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # sharpen.rs part 1 (tools/refdiff_gpu_sharpen.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_sharpen.cpp)
+  add_test(NAME refdiff_gpu_sharpen COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-sharpen -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_sharpen_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_sharpen_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # dlss.rs part 2 (tools/refdiff_gpu_dlss_ngx.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_dlss_ngx.cpp)
+  add_test(NAME refdiff_gpu_dlss_ngx COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-dlss-ngx -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_dlss_ngx_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_dlss_ngx_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # dlss.rs part 1 (tools/refdiff_gpu_dlss.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_dlss.cpp)
+  add_test(NAME refdiff_gpu_dlss COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-dlss -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_dlss_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_dlss_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # tablefill.rs (tools/refdiff_gpu_tablefill.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_tablefill.cpp)
+  add_test(NAME refdiff_gpu_tablefill COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-tablefill -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_tablefill_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_tablefill_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # sparse.rs (tools/refdiff_gpu_sparse.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_sparse.cpp)
+  add_test(NAME refdiff_gpu_sparse COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-sparse -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_sparse_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_sparse_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # titleviews.rs (tools/refdiff_gpu_titleviews.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_titleviews.cpp)
+  add_test(NAME refdiff_gpu_titleviews COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-titleviews -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_titleviews_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_titleviews_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # watch.rs (tools/refdiff_gpu_watch.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_watch.cpp)
+  add_test(NAME refdiff_gpu_watch COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-watch -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_watch_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_watch_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # pieces.rs (tools/refdiff_gpu_pieces.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_pieces.cpp)
+  add_test(NAME refdiff_gpu_pieces COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-pieces -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_pieces_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_pieces_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # draw.rs's State::rectangles (tools/refdiff_gpu_draw_rects.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_draw_rects.cpp)
+  add_test(NAME refdiff_gpu_draw_rects COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-draw-rects -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_draw_rects_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_draw_rects_golden.txt
+    -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # draw.rs's State::draw and draw_indexed (tools/refdiff_gpu_draw_draw.cpp), 2,000 of 30,000.
+  target_sources(refdiff PRIVATE tools/refdiff_gpu_draw_draw.cpp)
+  add_test(NAME refdiff_gpu_draw_draw COMMAND ${CMAKE_COMMAND}
+    -DREFDIFF=$<TARGET_FILE:refdiff> -DMODE=gpu-draw-draw -DARGS=2000
+    -DOUT=${PROJECT_BINARY_DIR}/gpu_draw_draw_out.txt -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/gpu_draw_draw_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
   # draw.rs's State::dispatch and dispatch_mesh (tools/refdiff_gpu_draw_dispatch.cpp), 2,000 of 30,000.
   target_sources(refdiff PRIVATE tools/refdiff_gpu_draw_dispatch.cpp)
