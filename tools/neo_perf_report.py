@@ -12,6 +12,9 @@ more, 1500 unless --draws says otherwise), from a Neo or a regular build's log:
   Reflex                how long the title's update thread was held before a tick
   streamed memory       the pager's refusals a minute
   pipelines             draws that waited for their pipeline in play; the start's time for the kept ones
+  an A/B in one run     with a switch set to `ab` (as LARP_OPT_RECORD_PRIORITY=ab), the layer says after each
+                        frame line which way the frames of that line ran and switches for the next; the windows
+                        are scored by that phase, and adjacent windows of the two phases as pairs
 and says which of these limits the run. It is a reading of counters, not a profile: a window is called
 card-limited only where a thread of ours stood waiting for the card. The frame line's "busy" share counts
 every moment a host queue holds work of ours, also while that queue stands at a wait for the other one, so
@@ -47,6 +50,9 @@ ADAPTER = re.compile(r"selected high-performance adapter adapter=\"?(.+?)\"? ven
 QUEUED = re.compile(r"^(\S+?)Z? .*creations in earlier runs are queued listed=(\d+)")
 MADE = re.compile(r"^(\S+?)Z? .*every queued one is made.*?loaded_with_blob=(\d+).*?workers_making_s=([\d.]+)")
 STAMP = re.compile(r"T(\d+):(\d+):([\d.]+)")
+# A switch's A/B in one run: which way the frames of the frame line above ran (upstream #3751's
+# `recording threads (LARP_OPT_RECORD_PRIORITY=ab): raised over the frames of the line above, ...`).
+PHASE = re.compile(r"\((LARP_[A-Z0-9_]+)=ab\): (.+?) over the frames of the line above")
 
 # A window is card-limited where a thread of ours stood this share of the frame waiting for the card.
 STOOD = 0.10
@@ -66,6 +72,63 @@ def seconds(stamp: str) -> float | None:
     return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3)) if m else None
 
 
+def ab_summary(windows: list[dict], draws: int, switch: str | None) -> dict | None:
+    """A switch's A/B in one run: the in-world windows by phase, and adjacent windows of the two phases as pairs.
+
+    The phases alternate every window, so two neighbours are the same place a few seconds apart: the difference
+    within a pair leaves out what the route changes, which the medians of each phase keep. Every two neighbours
+    of the two phases are a pair. Since the phases alternate, the pairs where `a` comes first and those where `b`
+    comes first see a drift of the run (pipelines still being made, the driver's compiles) with opposite signs:
+    the estimate is the mean of the two orders' medians, and each order is given so that a gap between them shows.
+    `a` is the phase seen first, `b` the other; a difference is b minus a.
+    """
+    labels: list[str] = []
+    for w in windows:
+        if w["phase"] is not None and w["phase"] not in labels:
+            labels.append(w["phase"])
+    if switch is None or len(labels) != 2:
+        return None
+
+    def in_world(w: dict) -> bool:
+        return w["draws"] >= draws and w["phase"] is not None
+
+    phases = {}
+    for label in labels:
+        group = [w for w in windows if in_world(w) and w["phase"] == label]
+        phases[label] = {
+            "windows": len(group),
+            "fps_median": percentile([w["fps"] for w in group], 0.5),
+            "fps_p10": percentile([w["fps"] for w in group], 0.1),
+            "frame_ms_median": percentile([w["ms"] for w in group], 0.5),
+            "draws_median": percentile([w["draws"] for w in group], 0.5),
+            "present_step_p95_ms_median": percentile([w["step95"] for w in group if w["step95"] is not None], 0.5),
+        }
+    a_first: list[float] = []  # b minus a, where a ran first
+    b_first: list[float] = []
+    draw_diffs: list[float] = []
+    for x, y in zip(windows, windows[1:]):
+        if in_world(x) and in_world(y) and x["phase"] != y["phase"]:
+            a, b = (x, y) if x["phase"] == labels[0] else (y, x)
+            (a_first if a is x else b_first).append(b["ms"] - a["ms"])
+            draw_diffs.append(b["draws"] - a["draws"])
+    ms_diffs = a_first + b_first
+    orders = [percentile(d, 0.5) for d in (a_first, b_first) if d]
+    return {
+        "switch": switch,
+        "a": labels[0],
+        "b": labels[1],
+        "phases": phases,
+        "pairs": len(ms_diffs),
+        "pair_ms_diff": sum(orders) / len(orders) if orders else None,
+        "pair_ms_diff_a_first_median": percentile(a_first, 0.5),
+        "pair_ms_diff_b_first_median": percentile(b_first, 0.5),
+        "pair_ms_diff_p25": percentile(ms_diffs, 0.25),
+        "pair_ms_diff_p75": percentile(ms_diffs, 0.75),
+        "pair_draws_diff_median": percentile(draw_diffs, 0.5),
+        "pairs_b_faster_pct": round(100 * sum(1 for d in ms_diffs if d < 0) / len(ms_diffs)) if ms_diffs else None,
+    }
+
+
 def analyze(log_text: str, draws: int = 1500) -> dict:
     """A JSON-serializable summary of one log's in-world windows, with its findings."""
     windows: list[dict] = []
@@ -75,6 +138,7 @@ def analyze(log_text: str, draws: int = 1500) -> dict:
     build = adapter = None
     queued_at = start = None
     heap_line = perf_lines = 0
+    ab_switch = None
     for raw in log_text.splitlines():
         line = ANSI.sub("", raw)
         if build is None and (m := BUILD.search(line)):
@@ -104,6 +168,7 @@ def analyze(log_text: str, draws: int = 1500) -> dict:
                     "use": None,
                     "budget": None,
                     "shared": None,
+                    "phase": None,
                 }
             )
             pending = None
@@ -127,6 +192,10 @@ def analyze(log_text: str, draws: int = 1500) -> dict:
             waits.append(int(m.group(1)))
             continue
         if not windows:
+            continue
+        if m := PHASE.search(line):
+            ab_switch = ab_switch or m.group(1)
+            windows[-1]["phase"] = m.group(2)
             continue
         if m := MEMORY.search(line):
             windows[-1].update(use=int(m.group(1)), budget=int(m.group(2)), shared=int(m.group(3)))
@@ -174,6 +243,7 @@ def analyze(log_text: str, draws: int = 1500) -> dict:
         "start": start,
         "shader_heap_line": bool(heap_line),
         "perf_lines": perf_lines,
+        "ab": ab_summary(windows, draws, ab_switch),
         "findings": [],
     }
 
@@ -265,6 +335,29 @@ def render_text(report: dict) -> str:
             f"  start: {n(start['seconds'], ' s')} for the queued pipelines, {start['loaded_with_blob']} from "
             f"blobs at {n(start['worker_ms_per_blob'], ' ms')} of worker time each"
         )
+    ab = report.get("ab")
+    if ab:
+        lines.append(f"  A/B of {ab['switch']} in this run (a: {ab['a']}; b: {ab['b']}):")
+        for key in ("a", "b"):
+            p = ab["phases"][ab[key]]
+            lines.append(
+                f"    {key}: {p['windows']} windows in the world, fps median {n(p['fps_median'])}, 10th percentile "
+                f"{n(p['fps_p10'])}; {n(p['frame_ms_median'], ' ms')} a frame at {n(p['draws_median'])} draws; "
+                f"change to the next present 95th percentile {n(p['present_step_p95_ms_median'], ' ms')}"
+            )
+        if ab["pairs"]:
+            def signed(value) -> str:
+                return "-" if value is None else f"{value:+.2f}"
+
+            lines.append(
+                f"    {ab['pairs']} adjacent pairs, b minus a: {signed(ab['pair_ms_diff'])} ms a frame (median with a "
+                f"first {signed(ab['pair_ms_diff_a_first_median'])}, with b first "
+                f"{signed(ab['pair_ms_diff_b_first_median'])}; middle half {signed(ab['pair_ms_diff_p25'])} to "
+                f"{signed(ab['pair_ms_diff_p75'])}), draws {ab['pair_draws_diff_median']:+g}; b faster in "
+                f"{ab['pairs_b_faster_pct']}% of the pairs"
+            )
+        else:
+            lines.append("    no adjacent pair of in-world windows of the two phases")
     for finding in report["findings"]:
         lines.append(f"  [{finding['code']}] {finding['message']}")
     return "\n".join(lines)
