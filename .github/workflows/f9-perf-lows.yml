@@ -1,0 +1,46 @@
+name: F9 low-frame switch validation
+on:
+  push:
+    branches: [f9-perf-lows]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        flavor: [release, amd]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - if: matrix.flavor == 'amd'
+        uses: actions/checkout@v4
+        with:
+          repository: larpcity/larp
+          ref: 15c6efcd
+          path: amd-src
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.98.1
+          targets: x86_64-pc-windows-msvc
+      - shell: pwsh
+        run: |
+          $build = Join-Path $env:RUNNER_TEMP "neo-f9-${{ matrix.flavor }}"
+          if ('${{ matrix.flavor }}' -eq 'amd') {
+            cmake --preset msvc-release -B $build -DLARP_RUST_SRC=amd -DLARP_RUST_AMD_DIR="$env:GITHUB_WORKSPACE\amd-src"
+          } else {
+            cmake --preset msvc-release -B $build
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $manifest = if ('${{ matrix.flavor }}' -eq 'amd') { 'ffi-manifest-amd' } else { 'ffi-manifest-rel' }
+          cargo +1.98.1 fetch --manifest-path "$build\$manifest\Cargo.toml"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build $build --parallel 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ctest --test-dir $build --output-on-failure --no-tests=error
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
