@@ -62,7 +62,7 @@ TEST(gpu_bvh_packed_indices_len_scans_past_4096_records) {
   std::vector<u8> records;
   for (u32 i = 0; i < blocks; ++i) record(records, 0, i == 4500 ? 0xFFFF : 0);
   const u64 expected = 12 + 16 * u64{blocks} + 4 * u64{d1} + 2 * 0xFFFF + 256 + 4;
-  CK(expected == 251342);
+  static_assert(expected == 251342);
   CK(bv::detail::packed_indices_len(blocks, d1, records) == expected);
 }
 
