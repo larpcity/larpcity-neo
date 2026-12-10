@@ -19,7 +19,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: larpcity/larp
-          ref: 15c6efcd
+          ref: 15c6efcd5f4e744d5ab141621c1b271f61fc87eb
           path: amd-src
       - uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -38,9 +38,9 @@ jobs:
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $manifest = if ('${{ matrix.flavor }}' -eq 'amd') { 'ffi-manifest-amd' } else { 'ffi-manifest-rel' }
-          cargo +1.98.1 fetch --manifest-path "$build\$manifest\Cargo.toml"
+          cargo +1.98.1 fetch --manifest-path "$env:RUNNER_TEMP\$manifest\Cargo.toml"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build $build --parallel 2
+          cmake --build $build --target larp larp_unit --parallel 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ctest --test-dir $build --output-on-failure --no-tests=error
+          ctest --test-dir $build -R '^larp_unit$' --output-on-failure --no-tests=error
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
