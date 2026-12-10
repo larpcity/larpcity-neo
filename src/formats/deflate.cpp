@@ -9,7 +9,7 @@
 #if defined(_M_X64) || defined(__x86_64__)
 #include <immintrin.h>
 #define LARP_ADLER_SSSE3 1
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && !defined(__clang__)
 #define LARP_SSSE3_TARGET
 #else
 #define LARP_SSSE3_TARGET __attribute__((target("ssse3")))

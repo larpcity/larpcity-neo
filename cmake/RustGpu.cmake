@@ -198,7 +198,11 @@ path = \"${LARP_FFI_DIR}/src/lib.rs\""
   if(NOT "${LARP_BUILD_IN_EFFECT}" STREQUAL "")
     list(APPEND LARP_FFI_ENV "LARP_BUILD=${LARP_BUILD_IN_EFFECT}")
   endif()
-  set(LARP_FFI_LIB "${LARP_FFI_TARGET_DIR}/release/larp_gpu_ffi.lib")
+  if(CMAKE_CROSSCOMPILING)
+    set(LARP_FFI_TARGET_ARGS --target x86_64-pc-windows-msvc)
+    set(LARP_FFI_TARGET_SUBDIR "x86_64-pc-windows-msvc/")
+  endif()
+  set(LARP_FFI_LIB "${LARP_FFI_TARGET_DIR}/${LARP_FFI_TARGET_SUBDIR}release/larp_gpu_ffi.lib")
   file(GLOB LARP_FFI_SOURCES CONFIGURE_DEPENDS ${LARP_FFI_DIR}/src/*.rs)
 
   # No path of the build machine in the Rust layer: panic locations, `file!()` and the log's `reader=` fields
@@ -243,13 +247,16 @@ path = \"${LARP_FFI_DIR}/src/lib.rs\""
     endforeach()
   endforeach()
   list(REMOVE_DUPLICATES larp_remaps)
+  if(CMAKE_CROSSCOMPILING)
+    set(LARP_FFI_ENV_OPTIONS "--unset=RUSTFLAGS" "--unset=CARGO_ENCODED_RUSTFLAGS")
+  endif()
   list(JOIN larp_remaps ", " larp_remaps)
   set(LARP_FFI_RUSTFLAGS "build.rustflags=[${larp_remaps}]")
 
   add_custom_command(OUTPUT ${LARP_FFI_LIB}
-    COMMAND ${CMAKE_COMMAND} -E env RUSTUP_TOOLCHAIN=${LARP_RUST_TOOLCHAIN} "CARGO_TARGET_DIR=${LARP_FFI_TARGET_DIR}"
+    COMMAND ${CMAKE_COMMAND} -E env ${LARP_FFI_ENV_OPTIONS} RUSTUP_TOOLCHAIN=${LARP_RUST_TOOLCHAIN} "CARGO_TARGET_DIR=${LARP_FFI_TARGET_DIR}"
             ${LARP_FFI_ENV}
-            ${LARP_CARGO} build --release --offline -j ${LARP_RUST_JOBS}
+            ${LARP_CARGO} build --release --offline ${LARP_FFI_TARGET_ARGS} -j ${LARP_RUST_JOBS}
             --manifest-path ${LARP_FFI_MANIFEST_DIR}/Cargo.toml ${LARP_FFI_FEATURES}
             --config "${LARP_FFI_RUSTFLAGS}"
     # cargo leaves an up-to-date library's time alone.

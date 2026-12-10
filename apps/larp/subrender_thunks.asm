@@ -78,12 +78,12 @@ larp_shadow_view ENDP
 larp_shadow_view_r12 PROC
         pushfq
         cmp     eax, 80
-        jae     added
+        jae     added_0
         mov     rax, [rax + rdx]
         mov     r12, [rax + rcx*8]
         popfq
         ret
-added:  push    rdx
+added_0:  push    rdx
         push    rax
         push    rcx
         call    larp_shadow_view
@@ -96,12 +96,12 @@ larp_shadow_view_r12 ENDP
 larp_shadow_view_r15 PROC
         pushfq
         cmp     eax, 80
-        jae     added
+        jae     added_1
         mov     rax, [rax + rdx]
         mov     r15, [rax + rcx*8]
         popfq
         ret
-added:  push    rdx
+added_1:  push    rdx
         push    rax
         push    rcx
         call    larp_shadow_view
@@ -113,10 +113,10 @@ larp_shadow_view_r15 ENDP
 
 larp_track_load_first PROC
         cmp     edi, 5
-        jae     added
+        jae     added_2
         mov     r12, [r13 + rdi*8]
         ret
-added:  push    rax
+added_2:  push    rax
         push    r13
         push    rdi
         push    0
@@ -129,10 +129,10 @@ larp_track_load_first ENDP
 
 larp_track_store_first PROC
         cmp     edi, 5
-        jae     added
+        jae     added_3
         mov     [r13 + rdi*8], r12
         ret
-added:  push    rax
+added_3:  push    rax
         push    r13
         push    rdi
         push    0
@@ -146,11 +146,11 @@ larp_track_store_first ENDP
 larp_track_clear_second PROC
         pushfq
         cmp     edi, 5
-        jae     added
+        jae     added_4
         mov     qword ptr [r13 + rdi*8 + 28h], 0
         popfq
         ret
-added:  push    rax
+added_4:  push    rax
         push    r13
         push    rdi
         push    1
@@ -164,10 +164,10 @@ larp_track_clear_second ENDP
 
 larp_track_load_second PROC
         cmp     r12d, 5
-        jae     added
+        jae     added_5
         mov     rbx, [r14 + r12*8 + 28h]
         ret
-added:  push    rax
+added_5:  push    rax
         push    r14
         push    r12
         push    1
@@ -180,10 +180,10 @@ larp_track_load_second ENDP
 
 larp_track_store_second PROC
         cmp     r12d, 5
-        jae     added
+        jae     added_6
         mov     [r14 + r12*8 + 28h], rbx
         ret
-added:  push    rax
+added_6:  push    rax
         push    r14
         push    r12
         push    1
@@ -197,11 +197,11 @@ larp_track_store_second ENDP
 larp_track_clear_first PROC
         pushfq
         cmp     r12d, 5
-        jae     added
+        jae     added_7
         mov     qword ptr [r14 + r12*8], 0
         popfq
         ret
-added:  push    rax
+added_7:  push    rax
         push    r14
         push    r12
         push    0
