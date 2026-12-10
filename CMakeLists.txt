@@ -509,7 +509,8 @@ if(LARP_TESTS)
     tests/unit/gpu/texevents_registry_test.cpp tests/unit/gpu/shadow_test.cpp
     tests/unit/gpu/mips_test.cpp tests/unit/gpu/regions_test.cpp
     tests/unit/gpu/bufobj_test.cpp tests/unit/gpu/shadow_table_test.cpp
-    tests/unit/gpu/shadow_copy_test.cpp tests/unit/gpu/shadow_lookup_test.cpp)
+    tests/unit/gpu/shadow_copy_test.cpp tests/unit/gpu/shadow_lookup_test.cpp
+    tests/unit/gpu/slfg_abi_test.cpp)
   # larp-gpu: host.rs.
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_copies_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/host_pure_test.cpp)
