@@ -194,6 +194,8 @@ class Pending {
   }
   // `range` is declared only as closed; whether it is.
   void close(const Range& range) { closed_.insert(range); }
+  // A closed range is declared written: closed no more.
+  void reopen(const Range& range) { closed_.erase(range); }
   [[nodiscard]] bool closed(const Range& range) const { return !closed_.empty() && closed_.contains(range); }
   [[nodiscard]] const std::vector<Range>& list() const noexcept { return list_; }
 
