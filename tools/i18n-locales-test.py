@@ -77,6 +77,11 @@ class Literals(unittest.TestCase):
         self.round_trip("中a")
         self.round_trip("Größe 0xF")
 
+    def test_non_ascii_then_decimal_digit(self):
+        # MSVC warns (C4125) when a digit follows an octal escape: escaped too.
+        self.round_trip("Kanäle 3–4")
+        self.assertNotRegex(gen.c_str("ä4–9"), r"\\[0-7]{3}[0-9]")
+
     def test_control_and_empty(self):
         self.round_trip("a\nb\r\tc\x01")
         self.round_trip("")

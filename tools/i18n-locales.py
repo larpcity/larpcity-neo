@@ -26,7 +26,14 @@ KEY_PART = re.compile(r"[a-z0-9_]+")
 def c_str(s: str) -> str:
     """`s` as a C++ string literal, UTF-8, escaped byte by byte."""
     out = ['"']
+    after_escape = False
     for b in s.encode("utf-8"):
+        # A digit right after an octal escape is escaped too: it would not be
+        # read into the escape (three digits at most), but MSVC warns (C4125).
+        if after_escape and 0x30 <= b <= 0x39:
+            out.append(f"\\{b:03o}")
+            continue
+        after_escape = False
         if b == 0x22:
             out.append('\\"')
         elif b == 0x5C:
@@ -35,6 +42,7 @@ def c_str(s: str) -> str:
             out.append(chr(b))
         else:
             out.append(f"\\{b:03o}")
+            after_escape = True
     out.append('"')
     return "".join(out)
 
