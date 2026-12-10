@@ -1,11 +1,16 @@
 // host.rs's Host, create() and host() on stand-ins (gpu/host.h). The Rust has no tests for this section.
+#include <algorithm>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "check.h"
+#include "larp/core/flavor.h"
+#include "larp/core/platform.h"
 #include "larp/gpu/host.h"
 #include "larp/gpu/host_device.h"
+#include "larp/shader/emit/emit.h"
 
 using namespace larp;
 namespace ho = larp::gpu::host;
@@ -21,6 +26,8 @@ i32 g_fail_fence = -1;  // the fence call (0-3) that fails, or none
 int g_fences = 0;
 int g_creates = 0;
 bool g_device_ok = true;
+bool g_adapter_ok = true;  // EnumAdapterByLuid finds the device's adapter
+bool g_amd = false;        // and it is AMD's
 
 void* obj() { return reinterpret_cast<void*>(++g_next); }
 std::string n(const void* o) { return std::to_string(reinterpret_cast<uptr>(o)); }
@@ -100,9 +107,18 @@ void stand_in() {
     return 0;
   };
   c.adapter_by_luid = [](void*, ho::Luid, void** out) -> i32 {
+    if (!g_adapter_ok) {
+      *out = nullptr;
+      return static_cast<i32>(0x887A'0002u);  // DXGI_ERROR_NOT_FOUND
+    }
     *out = obj();
     return 0;
   };
+  c.adapter_is_amd = [](void* a) {
+    g_said.push_back("is_amd " + n(a));
+    return g_amd;
+  };
+  c.set_host_amd = [](bool on) { g_said.push_back(on ? "set_host_amd true" : "set_host_amd false"); };
   c.pipeline_identity = [](void*, bool) -> ho::WindowsIdentity* { return nullptr; };
   c.set_windows_identity = [](ho::WindowsIdentity*) {};
   c.require_shader_caps = [](ID3D12Device* d) { g_said.push_back("caps " + n(d)); };
@@ -144,6 +160,51 @@ TEST(gpu_host_create_failure_lets_go_of_what_was_made_in_reverse) {
   // device 1, queues 2-3, fences 4-5, copy queue 6; the third fence fails.
   CK(drops() == std::vector<std::string>{"6", "5", "4", "3", "2", "1"});
   g_fail_fence = -1;
+}
+
+// The AMD flavor (the AMD line's host.rs at 15c6efcd): once the adapter is found, the translator is told
+// whether it is AMD's, before the device is said to be made; no adapter is no AMD host. The NVIDIA flavor
+// tells it nothing, as the release.
+TEST(gpu_host_create_tells_the_translator_whether_the_host_is_amd) {
+  g_fail_fence = -1;
+  g_device_ok = true;
+  struct Case {
+    bool adapter, amd;
+  };
+  for (const Case k : {Case{true, true}, Case{true, false}, Case{false, true}}) {
+    g_adapter_ok = k.adapter;
+    g_amd = k.amd;
+    stand_in();
+    auto made = ho::create();
+    CK(made.has_value());
+    const auto at = [](std::string_view s) { return std::ranges::find(g_said, s) - g_said.begin(); };
+    const auto lines = [](std::string_view start) {
+      return std::ranges::count_if(g_said, [&](const std::string& s) { return s.starts_with(start); });
+    };
+    const bool detected = lines("host device: AMD GPU detected") == 1;
+    if constexpr (flavor::kAmd) {
+      const bool amd = k.adapter && k.amd;
+      CK(lines("set_host_amd ") == 1 && at(amd ? "set_host_amd true" : "set_host_amd false") < at("host device: D3D12 device made"));
+      CK(lines("is_amd ") == (k.adapter ? 1 : 0) && detected == amd);
+    } else {
+      CK(lines("set_host_amd ") == 0 && lines("is_amd ") == 0 && !detected);
+    }
+    made->reset();
+  }
+  g_adapter_ok = true;
+  g_amd = false;
+}
+
+// The real calls of the above reach the translator: set_host_amd turns the first-lane switch's default on in the
+// AMD flavor, as the layer's host.rs does.
+TEST(gpu_host_real_set_host_amd_reaches_the_translator) {
+  const ho::CreateCalls real = ho::real_create_calls();
+  CK(real.adapter_is_amd != nullptr && real.set_host_amd != nullptr);
+  _putenv_s("LARP_HEAP_FIRST_LANE", "");
+  real.set_host_amd(true);
+  CK(shader::emit::heap_first_lane() == (flavor::kAmd && !thread::under_wine()));
+  real.set_host_amd(false);
+  CK(!shader::emit::heap_first_lane());
 }
 
 TEST(gpu_host_host_is_made_once_and_checked) {

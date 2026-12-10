@@ -171,6 +171,8 @@ CreateCalls real_create_calls() noexcept {
   };
   c.factory4 = real_factory4;
   c.adapter_by_luid = real_adapter_by_luid;
+  c.adapter_is_amd = is_amd;
+  c.set_host_amd = [](bool on) { shader::emit::set_host_amd(on); };
   c.pipeline_identity = [](void*, bool) -> WindowsIdentity* { return nullptr; };
   c.set_windows_identity = [](WindowsIdentity*) {};
   c.require_shader_caps = [](ID3D12Device* device) { require_shader_caps(device, real_on_wine()); };

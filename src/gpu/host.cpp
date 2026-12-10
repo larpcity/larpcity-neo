@@ -6,6 +6,7 @@
 #include <string>
 #include <utility>
 
+#include "larp/core/flavor.h"
 #include "larp/gpu/host_adapter.h"
 
 namespace larp::gpu::host {
@@ -111,6 +112,8 @@ void set_create_calls(const CreateCalls& calls) noexcept {
   take(m.rtv_size, calls.rtv_size);
   take(m.factory4, calls.factory4);
   take(m.adapter_by_luid, calls.adapter_by_luid);
+  take(m.adapter_is_amd, calls.adapter_is_amd);
+  take(m.set_host_amd, calls.set_host_amd);
   take(m.pipeline_identity, calls.pipeline_identity);
   take(m.set_windows_identity, calls.set_windows_identity);
   take(m.require_shader_caps, calls.require_shader_caps);
@@ -256,6 +259,12 @@ std::expected<std::unique_ptr<Host>, WinError> create() {
       factory.p = nullptr;
     }
   }  // The factory goes here, as the Rust's closure drops it.
+  if constexpr (flavor::kAmd) {
+    // The AMD line's host.rs: the translator's AMD switches (heap_first_lane) go by this.
+    const bool amd = adapter.p != nullptr && c.adapter_is_amd(adapter.p);
+    c.set_host_amd(amd);
+    if (amd) say(Level::Info, "host device: AMD GPU detected (AMD workarounds active; NVIDIA unaffected)");
+  }
   if (native) c.set_windows_identity(adapter.p == nullptr ? nullptr : c.pipeline_identity(adapter.p, pix));
   say(Level::Info, "host device: D3D12 device made");
   auto host = std::make_unique<Host>();

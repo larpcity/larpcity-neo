@@ -209,6 +209,10 @@ void install() {
   c.adapter_by_luid = [](void* f, ho::Luid l, void** out) {
     return made(std::format("EnumAdapterByLuid {} {} {}", name(f), l.low, l.high), g_case.by_luid, "adapter", out);
   };
+  // The AMD flavor's own calls, which the release's host.rs has not: silent and no AMD adapter, so the trace stays
+  // the release's in both flavors (gpu_host_create_tells_the_translator_whether_the_host_is_amd has the rest).
+  c.adapter_is_amd = [](void*) { return false; };
+  c.set_host_amd = [](bool) {};
   c.pipeline_identity = [](void* a, bool pix) -> ho::WindowsIdentity* {
     say(std::format("windows_pipeline_identity {} {} {}", name(a), pix, g_case.identity));
     // The identity stands for the adapter's number (never released: the Rust's is a plain value).

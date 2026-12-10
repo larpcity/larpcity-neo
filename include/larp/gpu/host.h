@@ -91,6 +91,10 @@ struct CreateCalls {
   // CreateDXGIFactory2::<IDXGIFactory4>(0); its EnumAdapterByLuid::<IDXGIAdapter3>.
   i32 (*factory4)(void** out) = nullptr;
   i32 (*adapter_by_luid)(void* factory, Luid luid, void** out) = nullptr;
+  // The AMD flavor (the AMD line's host.rs at 15c6efcd): the adapter's GetDesc1 VendorId is AMD's (host_adapter.h's
+  // is_amd), and larp_shader::emit::set_host_amd, told so right after the adapter is found.
+  bool (*adapter_is_amd)(void* adapter) = nullptr;
+  void (*set_host_amd)(bool on) = nullptr;
   // host.rs's windows_pipeline_identity (null: none) and pipeline::blobs' set_windows_identity (null: None); unset:
   // none and nothing until pipeline/blobs' identity is ported.
   WindowsIdentity* (*pipeline_identity)(void* adapter, bool pix) = nullptr;
