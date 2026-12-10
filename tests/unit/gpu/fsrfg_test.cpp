@@ -122,7 +122,7 @@ TEST(gpu_fsrfg_creation_flags) {
   CK(fg::flags(true, true, true, fg::kHalfFloatPicture) ==
      (fg::kDepthInverted | fg::kMotionVectorsJittered | fg::kMotionVectorsAtOutput | fg::kHighDynamicRange));
   CK(fg::flags(false, false, false, fg::kHalfFloatPicture) == 32u);
-  CK(fg::kHeadersVersion == 0x0100'0002u);
+  static_assert(fg::kHeadersVersion == 0x0100'0002u);
 }
 
 TEST(gpu_fsrfg_a_context_made_used_and_destroyed_through_the_runtime) {
