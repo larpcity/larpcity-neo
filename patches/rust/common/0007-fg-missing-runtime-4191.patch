@@ -1,0 +1,95 @@
+Upstream larp fix adapted by Neo (its Rust part only; run.rs's part is in apps/larp/imports.cpp, so it is not taken whole and lives in common/): say that the FSR/DLSS runtime is missing when frame generation is not there (#4191)
+
+Purpose: On an install without the fsr and dlss folders (an UPDATE package extracted alone) the menu's frame generation status said only that the layer does not answer the title's upscaler. A generator that was never prepared now says why its own runtime is not there (dlss::missing's reason, e.g. "no ...\fsr\amd_fidelityfx_loader_dx12.dll"), which is what the player can mend.
+Roadmap: none: a fix that shipped in upstream v1.3.0 after the pin and was merged into upstream main by #4420 (with 0110).
+Switch: none (on, as upstream: words only).
+Quality: none (the menu's status text only; nothing loaded or drawn changes).
+Cache: none (crates/larp-gpu/src/dlss.rs and dlssfg.rs).
+Measured: Here: applies to both flavors after their series' upstream fixes, Neo builds with it and its tests pass (neo-step, both flavors). Upstream's own unit test (dlssfg's a_generator_not_prepared_says_why_its_runtime_is_not_there) comes with it. The play.log half of the fix (apps/larp/src/run.rs upstream) is Neo's C++ apps/larp/imports.cpp, in the same commit.
+Upstream: larpcity/larp #4191, commit f2d29fea (release/v1.3.0; on main through #4420), its crates/ part taken whole with `git diff f2d29fea^ f2d29fea -- crates`.
+Applies-to: release 06c7b857 after 0110; AMD 15c6efcd after 0101.
+Moves-to-C++: with the port of dlss.rs and dlssfg.rs (gpu-present's next modules); then it is dropped.
+
+diff --git a/crates/larp-gpu/src/dlss.rs b/crates/larp-gpu/src/dlss.rs
+index ba13aa4f..3109631a 100644
+--- a/crates/larp-gpu/src/dlss.rs
++++ b/crates/larp-gpu/src/dlss.rs
+@@ -181,6 +181,11 @@ pub fn missing(upscaler: u32, why: &str) {
+     }
+ }
+ 
++/// Why `upscaler` cannot answer in this run, where [`missing`] was told.
++pub(crate) fn why_missing(upscaler: u32) -> Option<&'static str> {
++    MISSING.get(upscaler.checked_sub(1)? as usize)?.get().map(String::as_str)
++}
++
+ /// Asks for a render size of `scale` of the output size (to the title's
+ /// grid: [`render_size`]); from any thread, taken at the title's frame
+ /// reset.
+diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+index 1af2e6ef..00676d08 100644
+--- a/crates/larp-gpu/src/dlssfg.rs
++++ b/crates/larp-gpu/src/dlssfg.rs
+@@ -204,6 +204,28 @@ const NO_UPSCALER: &str =
+ 
+ const NO_CAMERA_HOOK: &str = "no hook for this build (the title's viewport records): no camera";
+ 
++/// Why `generator` has no answer of [`prepare`]'s: the layer does not answer
++/// the title's upscaler. Where that is because the generator's own runtime
++/// is not there (no `fsr\` or `dlss\` folder, as with an UPDATE package
++/// extracted alone), that is what is said: it is what the user can mend.
++fn not_prepared(generator: Generator) -> String {
++    let upscaler = match generator {
++        Generator::Dlss => Some(crate::dlss::DLSS),
++        Generator::Fsr => Some(crate::dlss::FSR),
++        Generator::Ditto => Some(crate::dlss::DITTO),
++        Generator::Mvfg => None,
++    };
++    no_upscaler(upscaler.and_then(crate::dlss::why_missing))
++}
++
++/// [`not_prepared`]'s words, by why the generator's runtime is not there.
++fn no_upscaler(runtime: Option<&str>) -> String {
++    match runtime {
++        Some(why) => format!("its runtime is not there ({why}), so the layer does not answer the title's upscaler"),
++        None => NO_UPSCALER.to_owned(),
++    }
++}
++
+ /// `generator` can generate in this run.
+ fn can(generator: Generator) -> bool {
+     GAVE_UP[generator.index()].get().is_none() && matches!(OFFERED[generator.index()].get(), Some(Ok(_)))
+@@ -215,7 +237,7 @@ fn offered_by(generator: Generator) -> Result<u32, String> {
+     if let Some(why) = GAVE_UP[generator.index()].get() {
+         return Err(format!("given up for the rest of the run: {why}"));
+     }
+-    let raw = OFFERED[generator.index()].get().cloned().unwrap_or_else(|| Err(NO_UPSCALER.to_owned()))?;
++    let raw = OFFERED[generator.index()].get().cloned().unwrap_or_else(|| Err(not_prepared(generator)))?;
+     Ok(match generator {
+         Generator::Dlss => crate::mfg::effective_max_generated(raw).clamp(1, MOST_GENERATED),
+         _ => raw,
+@@ -569,7 +591,7 @@ fn dlssg_version() -> String {
+ 
+ #[cfg(test)]
+ mod dlssg_version_tests {
+-    use super::{count_note, dlssg_version, dlssg_version_said, file_version, models_place};
++    use super::{NO_UPSCALER, count_note, dlssg_version, dlssg_version_said, file_version, models_place, no_upscaler};
+ 
+     /// A `VS_FIXEDFILEINFO` up to its file version.
+     fn fixed(structure: u32, version: [u16; 4]) -> Vec<u8> {
+@@ -585,6 +607,15 @@ mod dlssg_version_tests {
+         .collect()
+     }
+ 
++    /// #4191: with no `fsr\` folder the menu said only that the layer does
++    /// not answer the title's upscaler, not that the runtime is missing.
++    #[test]
++    fn a_generator_not_prepared_says_why_its_runtime_is_not_there() {
++        let said = no_upscaler(Some("no fsr/amd_fidelityfx_loader_dx12.dll"));
++        assert!(said.starts_with("its runtime is not there (no fsr/amd_fidelityfx_loader_dx12.dll)"), "{said}");
++        assert_eq!(no_upscaler(None), NO_UPSCALER);
++    }
++
+     #[test]
+     fn a_file_version_is_read_from_the_version_resource() {
+         let mut file = vec![0x4D, 0x5A, 0x90, 0x00, 0x03];

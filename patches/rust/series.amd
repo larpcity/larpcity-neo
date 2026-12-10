@@ -10,6 +10,11 @@ common/0004-no-build-folder.patch
 
 # Merged upstream after the pin; Cache: FULL (every shader is translated once more).
 upstream/0101-ssr-reciprocal-3251.patch
+# Test 5, upstream #4420 (Cache: none): the menu says when a generator's runtime is missing. Not 0110:
+# DLSS frame generation is NVIDIA-only, and this line's Streamline path has an older shape.
+common/0007-fg-missing-runtime-4191.patch
+# Test 5, upstream #3844 (in #4512; Cache: none): no panic when a table's list before is short of records.
+common/0008-table-list-records-3844.patch
 
 # Neo own (Test 3.1): the blob writer and the warm manifest.
 common/0005-blob-writer-keeps-up.patch

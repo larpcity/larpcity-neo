@@ -7,8 +7,7 @@ namespace larp::app {
 
 namespace {
 
-constexpr std::array<std::string_view, 5> kRustOnly = {"inspect", "census", "lib-exports", "shader-info",
-                                                       "translate"};
+constexpr std::array<std::string_view, 4> kRustOnly = {"census", "lib-exports", "shader-info", "translate"};
 
 std::unexpected<std::string> fail(std::string text) { return std::unexpected<std::string>(std::move(text)); }
 
@@ -59,6 +58,40 @@ std::expected<NvProfileArgs, std::string> nv_profile(std::span<const std::string
   return out;
 }
 
+// `larp inspect <FILE> [--imports] [--exports]`, `args` after the command's name. The errors are clap's.
+std::expected<InspectArgs, std::string> inspect(std::span<const std::string> args) {
+  InspectArgs out;
+  bool have_file = false, only_values = false;
+  for (const std::string& written : args) {
+    const std::string_view arg = written;
+    if (!only_values && arg == "--") {
+      only_values = true;
+      continue;
+    }
+    if (!only_values && arg.starts_with("--")) {
+      const usize eq = arg.find('=');
+      const std::string_view flag = arg.substr(0, eq);
+      if (flag != "--imports" && flag != "--exports") return fail("error: unexpected argument '" + written + "' found");
+      if (eq != std::string_view::npos) {
+        return fail("error: unexpected value '" + std::string(arg.substr(eq + 1)) + "' for '" + std::string(flag) +
+                    "' found; no more were expected");
+      }
+      bool& on = flag == "--imports" ? out.imports : out.exports;
+      if (on) return fail("error: the argument '" + std::string(flag) + "' cannot be used multiple times");
+      on = true;
+      continue;
+    }
+    // (`-` alone is a value, as clap takes it)
+    if (!only_values && arg.size() > 1 && arg.starts_with('-'))
+      return fail("error: unexpected argument '" + written + "' found");
+    if (have_file) return fail("error: unexpected argument '" + written + "' found");
+    out.file = written;
+    have_file = true;
+  }
+  if (!have_file) return fail("error: the following required arguments were not provided:\n  <FILE>");
+  return out;
+}
+
 }  // namespace
 
 std::optional<u64> parse_budget_mb(std::string_view value) noexcept {
@@ -92,6 +125,10 @@ std::string_view usage() noexcept {
          "              --mb <MB>    Set the shader heap to 1024 or 2048 MiB (requires Administrator)\n"
          "              --remove     Remove the \"Larp (shader heap)\" profile (requires Administrator)\n"
          "              --exe <EXE>  Extra executable names to include alongside larp.exe\n"
+         "  inspect   Summarise one PE image: headers, sections, imports, TLS, build id\n"
+         "            larp inspect <FILE> [--imports] [--exports]\n"
+         "              --imports  List every imported function\n"
+         "              --exports  List every exported function\n"
          "\n"
          "Options:\n"
          "      --lang <TAG>  Display language (e.g. en, de, fr, es, pl, pt-BR, ru, tr, zh-CN, zh-TW, auto)\n"
@@ -138,6 +175,17 @@ std::expected<Cli, std::string> parse(std::span<const std::string> args) {
     if (!parsed) return fail(std::move(parsed.error()));
     cli.command = Command::NvProfile;
     cli.nv_profile = std::move(*parsed);
+    return cli;
+  }
+  if (command == "inspect") {
+    // (`-h` or `--help` before a `--`: the help, which this build has as one text)
+    for (usize i = 1; i < args.size() && args[i] != "--"; ++i) {
+      if (args[i] == "--help" || args[i] == "-h") return cli;
+    }
+    auto parsed = inspect(args.subspan(1));
+    if (!parsed) return fail(std::move(parsed.error()));
+    cli.command = Command::Inspect;
+    cli.inspect = std::move(*parsed);
     return cli;
   }
   for (const std::string_view rust : kRustOnly) {
