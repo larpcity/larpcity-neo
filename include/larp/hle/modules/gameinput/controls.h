@@ -197,15 +197,21 @@ struct Controls {
 /// `LAlt`/`RAlt`) to their generic side-agnostic forms (`Shift`, `Ctrl`, `Alt`).
 [[nodiscard]] u8 normalize_rebind_vk(u8 vk) noexcept;
 
-/// Updates `key = value` inside an INI text in place while preserving comments,
-/// sections, line endings, and unrelated lines. Removes duplicate `aliases` so
-/// old alias keys cannot shadow a newly edited value.
+/// Sets `key = value` in an INI text (mouse.rs's `upsert_ini_key`): the first line
+/// whose key is `key` or one of `aliases` (ASCII case ignored) becomes `key = value`,
+/// and every later such line is dropped, so an old alias cannot shadow the new value.
+/// Every other line (comments, sections, unrelated keys) is kept byte for byte, with
+/// the text's line ending (`\r\n` if it has one, else `\n`). A replaced line loses
+/// any comment it carried. Leading byte-order marks are dropped.
 [[nodiscard]] std::string upsert_ini_key(std::string_view text, std::string_view key,
                                          std::span<const std::string_view> aliases,
                                          std::string_view value);
 
-/// Writes `text` atomically to `path` (creating parent directories, writing to
-/// `<stem>.ini.new`, then renaming into place).
+/// Writes `text` to `path` by way of `<stem>.ini.new` (mouse.rs's `save_atomic`):
+/// creates the parent directories, makes the temp file (only if nothing is at its
+/// name: a writer that finds one fails and leaves it alone), writes and closes it,
+/// checking each, then renames it over `path`. A temp this call made and could not
+/// put in place is removed.
 [[nodiscard]] std::expected<void, std::string> save_atomic(const Path& path, std::string_view text);
 
 }  // namespace larp::hle::gameinput::controls

@@ -12,6 +12,15 @@
 using namespace larp;
 using namespace larp::hle::gameinput::controls;
 
+namespace {
+
+std::string read_all(const Path& path) {
+  std::ifstream in(path, std::ios::binary);
+  return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+}  // namespace
+
 TEST(controls_writer_vk_name_round_trips_with_parse_vk) {
   constexpr std::array<u8, 48> vks = {
       'W',  'E',  '0',  '9',  0x01, 0x02, 0x04, 0x05, 0x06, 0x20, 0x10, 0x11,
@@ -38,28 +47,35 @@ TEST(controls_writer_vk_name_round_trips_with_parse_vk) {
 }
 
 TEST(controls_writer_upsert_preserves_comments_and_deduplicates_aliases) {
+  // A mixed-case alias, the key twice (once in other case), a comment on a replaced line
+  // (dropped with it) and unrelated lines (kept as they are).
   constexpr std::string_view raw =
-      "# User comment\n[Controls]\na = Shift\nsensitivity = 1.5\njump = Space\n";
+      "# User comment\n[Controls]\nA = Shift ; old\nsensitivity = 1.5\nSPRINT = Alt\njump = Space\nsprint = x\n";
   constexpr std::array<std::string_view, 1> aliases = {"a"};
   const std::string updated = upsert_ini_key(raw, "sprint", aliases, "Ctrl");
-  CHECK(updated.find("# User comment") != std::string::npos);
-  CHECK(updated.find("[Controls]") != std::string::npos);
-  CHECK(updated.find("sprint = Ctrl") != std::string::npos);
-  CHECK(updated.find("a = Shift") == std::string::npos);
-  CHECK(updated.find("sensitivity = 1.5") != std::string::npos);
+  CHECK(updated == "# User comment\n[Controls]\nsprint = Ctrl\nsensitivity = 1.5\njump = Space\n");
 
   const Entries parsed = parse_ini(updated);
   CHECK(parsed.count("sprint") == 1 && parsed.at("sprint") == "Ctrl");
   CHECK(parsed.count("a") == 0);
 
-  // Empty file gets header comment and new key.
-  const std::string fresh = upsert_ini_key("", "invert_y", {}, "1");
-  CHECK(fresh.find("# Mouse & Keyboard controls for larp") != std::string::npos);
-  CHECK(fresh.find("invert_y = 1\n") != std::string::npos);
+  // An empty file gets the header comment and the key.
+  CHECK(upsert_ini_key("", "invert_y", {}, "1") ==
+        "# Mouse & Keyboard controls for larp (editable live via F10 -> Controls)\ninvert_y = 1\n");
 
-  // CRLF line endings are preserved.
-  const std::string crlf = upsert_ini_key("sensitivity = 1.0\r\n", "sensitivity", {}, "2.5");
-  CHECK(crlf == "sensitivity = 2.5\r\n");
+  // CRLF line endings are kept.
+  CHECK(upsert_ini_key("sensitivity = 1.0\r\n", "sensitivity", {}, "2.5") == "sensitivity = 2.5\r\n");
+  CHECK(upsert_ini_key("x = 1\r\n# c\r\n", "y", {}, "2") == "x = 1\r\n# c\r\ny = 2\r\n");
+
+  // `str::lines` keeps a bare `\r` that ends the text in its line.
+  CHECK(upsert_ini_key("jump = Space\r", "sensitivity", {}, "2") == "jump = Space\r\nsensitivity = 2\n");
+
+  // Keys are matched after Unicode white space is trimmed, as `str::trim` does.
+  CHECK(upsert_ini_key("\xE3\x80\x80sprint\xC2\xA0= x\njump = Space\n", "sprint", {}, "Ctrl") ==
+        "sprint = Ctrl\njump = Space\n");
+
+  // Leading byte-order marks are dropped, every one of them.
+  CHECK(upsert_ini_key("\xEF\xBB\xBF\xEF\xBB\xBFjump = Space\n", "jump", {}, "E") == "jump = E\n");
 }
 
 TEST(controls_writer_save_atomic_writes_and_replaces_file) {
@@ -73,9 +89,28 @@ TEST(controls_writer_save_atomic_writes_and_replaces_file) {
   const auto r2 = save_atomic(ini, "sensitivity = 2.00\n");
   CHECK(r2.has_value());
 
-  std::ifstream in(ini, std::ios::binary);
-  const std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-  CHECK(content == "sensitivity = 2.00\n");
+  CHECK(read_all(ini) == "sensitivity = 2.00\n");
+  CHECK(!std::filesystem::exists(dir / "sub" / "controls.ini.new"));
+
+  std::filesystem::remove_all(dir, ec);
+}
+
+TEST(controls_writer_save_atomic_leaves_another_writers_temp_alone) {
+  const Path dir = std::filesystem::temp_directory_path() / "larp_controls_writer_contended";
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+  std::filesystem::create_directories(dir, ec);
+
+  const Path ini = dir / "controls.ini";
+  const Path tmp = dir / "controls.ini.new";
+  {
+    std::ofstream(ini, std::ios::binary) << "sensitivity = 1.00\n";
+    std::ofstream(tmp, std::ios::binary) << "sentinel";
+  }
+  const auto r = save_atomic(ini, "sensitivity = 9.00\n");
+  CHECK(!r.has_value());
+  CHECK(read_all(tmp) == "sentinel");
+  CHECK(read_all(ini) == "sensitivity = 1.00\n");
 
   std::filesystem::remove_all(dir, ec);
 }
