@@ -73,6 +73,9 @@ struct Structure {
   // and its pool offset (kNoCopy: none).
   std::shared_ptr<void> range;
   u32 range_at = kNoCopy;
+  // That range's bytes, and a copy's triangles.
+  u64 range_len = 0;
+  u64 range_triangles = 0;
   // A top level: the copies of the bottom levels alive when it was built.
   std::shared_ptr<const std::vector<std::shared_ptr<void>>> ranges;
   bool compactable = false;
