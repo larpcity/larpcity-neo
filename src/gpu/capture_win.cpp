@@ -9,7 +9,6 @@
 #include <atomic>
 #include <cstring>
 #include <format>
-#include <fstream>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -180,16 +179,32 @@ void save_as(const std::string& name, u32 width, u32 height, usize pitch, bool b
   const u32 w = std::max(width / 2, 1u), h = std::max(height / 2, 1u);
   std::vector<u8> raw = detail::half_rgb(width, height, pitch, bgra, rows);
   const std::filesystem::path path = *f / (name + ".png");
+  // The thread is detached: nothing may leave it (an exception would end
+  // the process, where the Rust's panic ends only its thread).
   auto write = [path, w, h, raw = std::move(raw)] {
-    const std::vector<u8> png = detail::png(w, h, raw);
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (out) out.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
-    if (out && out.flush()) {
-      log_text(Level::Trace, kModule, std::format("capture: picture saved path={}", shown(path)));
-    } else {
-      const std::error_code e(static_cast<int>(GetLastError()), std::system_category());
-      log_text(Level::Warn, kModule,
-               std::format("capture: picture not saved error={} path={}", e.message(), shown(path)));
+    try {
+      const std::vector<u8> png = detail::png(w, h, raw);
+      // Win32 rather than iostreams, so the error said is the one that
+      // happened (iostreams set no error code).
+      const HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                                      FILE_ATTRIBUTE_NORMAL, nullptr);
+      DWORD wrote = 0;
+      const bool ok = file != INVALID_HANDLE_VALUE &&
+                      WriteFile(file, png.data(), static_cast<DWORD>(png.size()), &wrote, nullptr) != 0 &&
+                      wrote == png.size();
+      const DWORD error = ok ? 0 : GetLastError();
+      if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+      if (ok) {
+        log_text(Level::Trace, kModule, std::format("capture: picture saved path={}", shown(path)));
+      } else {
+        const std::error_code e(static_cast<int>(error), std::system_category());
+        log_text(Level::Warn, kModule,
+                 std::format("capture: picture not saved error={} path={}", e.message(), shown(path)));
+      }
+    } catch (const std::exception& e) {
+      log_text(Level::Warn, kModule, std::format("capture: picture not saved error={}", e.what()));
+    } catch (...) {
+      log_text(Level::Warn, kModule, "capture: picture not saved");
     }
   };
   try {
@@ -281,6 +296,31 @@ void save(u64 n, u32 width, u32 height, usize pitch, bool bgra, std::span<const 
   save_as(std::format("frame-{}", n), width, height, pitch, bgra, rows);
 }
 
+ReadBack::ReadBack(ReadBack&& other) noexcept
+    : buffer(std::exchange(other.buffer, nullptr)),
+      offset(other.offset),
+      format(other.format),
+      width(other.width),
+      height(other.height),
+      row_pitch(other.row_pitch) {}
+
+ReadBack& ReadBack::operator=(ReadBack&& other) noexcept {
+  if (this != &other) {
+    if (buffer != nullptr) buffer->Release();
+    buffer = std::exchange(other.buffer, nullptr);
+    offset = other.offset;
+    format = other.format;
+    width = other.width;
+    height = other.height;
+    row_pitch = other.row_pitch;
+  }
+  return *this;
+}
+
+ReadBack::~ReadBack() {
+  if (buffer != nullptr) buffer->Release();
+}
+
 std::optional<ReadBack> read_back(ID3D12Device* device, ID3D12GraphicsCommandList* list, ID3D12Resource* texture) {
   constexpr u32 sub = 0;
   D3D12_PLACED_SUBRESOURCE_FOOTPRINT footprint{};
@@ -312,12 +352,12 @@ std::optional<ReadBack> read_back(ID3D12Device* device, ID3D12GraphicsCommandLis
   from.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
   from.SubresourceIndex = sub;
   list->CopyTextureRegion(&to, 0, 0, 0, &from, nullptr);
-  return ReadBack{buffer,
-                  footprint.Offset,
-                  static_cast<u32>(footprint.Footprint.Format),
-                  footprint.Footprint.Width,
-                  footprint.Footprint.Height,
-                  footprint.Footprint.RowPitch};
+  return std::optional<ReadBack>(std::in_place, buffer,
+                                 footprint.Offset,
+                                 static_cast<u32>(footprint.Footprint.Format),
+                                 footprint.Footprint.Width,
+                                 footprint.Footprint.Height,
+                                 footprint.Footprint.RowPitch);
 }
 
 void save_read_back(u64 frame, const ReadBack& back) {

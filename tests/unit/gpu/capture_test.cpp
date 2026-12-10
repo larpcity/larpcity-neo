@@ -289,7 +289,7 @@ TEST(gpu_capture_saves_rows_and_a_texture_read_back) {
   b.Transition.StateBefore = D3D12_RESOURCE_STATE_RENDER_TARGET;
   b.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_SOURCE;
   list->ResourceBarrier(1, &b);
-  const auto back = cap::read_back(device, list, texture);
+  auto back = cap::read_back(device, list, texture);
   CHECK(back.has_value());
   CHECK(back && back->width == 40 && back->height == 30 && back->format == DXGI_FORMAT_R8G8B8A8_UNORM &&
         back->row_pitch == 256);
@@ -315,12 +315,17 @@ TEST(gpu_capture_saves_rows_and_a_texture_read_back) {
     }
     CHECK(all);
     // Not 8-bit colour: said, and nothing saved.
-    cap::ReadBack other = *back;
-    other.format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    back->buffer->AddRef();  // the second holder's own reference
+    const cap::ReadBack other(back->buffer, back->offset, DXGI_FORMAT_R16G16B16A16_FLOAT, back->width, back->height,
+                              back->row_pitch);
     cap::save_read_back(4097, other);
     std::this_thread::sleep_for(std::chrono::milliseconds(50));
     CHECK(!std::filesystem::exists(g_dir / "frame-4097.png"));
-    back->buffer->Release();
+    // Moved: the reference goes with it, and is released once.
+    cap::ReadBack moved = std::move(*back);
+    CHECK(back->buffer == nullptr && moved.buffer != nullptr);
+    moved.buffer->AddRef();
+    CHECK(moved.buffer->Release() == 2);  // `moved` and `other`
   }
   for (IUnknown* u : std::initializer_list<IUnknown*>{fence, texture, rtvs, list, allocator, queue, device})
     if (u != nullptr) u->Release();

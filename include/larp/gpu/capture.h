@@ -52,18 +52,29 @@ void frame_drew(u64 frame, u64 drawn);
 // compressed and written by a thread of its own.
 void save(u64 n, u32 width, u32 height, usize pitch, bool bgra, std::span<const u8> rows);
 
-// A copy of a texture's subresource recorded into a readback buffer (a
-// reference of its own) at the footprint given.
+// A copy of a texture's subresource 0 recorded into a readback buffer at the
+// footprint given. It owns one reference to the buffer and releases it when
+// it is destroyed, as the Rust's owned ID3D12Resource is dropped; it can be
+// moved but not copied.
 struct ReadBack {
-  ID3D12Resource* buffer = nullptr;
+  ID3D12Resource* buffer = nullptr;  // owned: one reference
   u64 offset = 0;
   u32 format = 0;  // DXGI_FORMAT
   u32 width = 0;
   u32 height = 0;
   u32 row_pitch = 0;
+
+  ReadBack() = default;
+  ReadBack(ID3D12Resource* owned, u64 offset, u32 format, u32 width, u32 height, u32 row_pitch) noexcept
+      : buffer(owned), offset(offset), format(format), width(width), height(height), row_pitch(row_pitch) {}
+  ReadBack(const ReadBack&) = delete;
+  ReadBack& operator=(const ReadBack&) = delete;
+  ReadBack(ReadBack&& other) noexcept;
+  ReadBack& operator=(ReadBack&& other) noexcept;
+  ~ReadBack();
 };
-// Records a copy of `texture` (in the copy-source state) into a readback
-// buffer (none: it could not be made).
+// Records a copy of subresource 0 of `texture` (in the copy-source state)
+// into a readback buffer (none: it could not be made).
 [[nodiscard]] std::optional<ReadBack> read_back(ID3D12Device* device, ID3D12GraphicsCommandList* list,
                                                 ID3D12Resource* texture);
 // Saves a frame read back by read_back, once the copy has run (8-bit colour
