@@ -90,7 +90,7 @@ TEST(sound_class_pacer_places_stop_at_three_and_a_refused_thread_gives_its_place
       cv.wait(lock, [&] { return go; });
     });
   }
-  while (places.load() < kPacerPlaces) std::this_thread::yield();
+  while (held.load() < kPacerPlaces) std::this_thread::yield();
   CHECK(held.load() == kPacerPlaces);
   CHECK(!on_a_thread([] { return join_pacer(places, kFake); }));
   CHECK(g_entered.load() == kPacerPlaces);
