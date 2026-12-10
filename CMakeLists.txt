@@ -521,6 +521,11 @@ if(LARP_TESTS)
   # `larp nv-profile` on a driver of the test's own: none reaches nvapi64.dll.
   target_sources(larp_unit PRIVATE tests/unit/apps/nvprofile_test.cpp apps/larp/nvprofile.cpp)
   add_test(NAME larp_unit COMMAND larp_unit)
+  # tools/i18n-locales.py's literals and catalog checks, and that src/core/locales.inc is current.
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME i18n_locales_generator COMMAND ${Python3_EXECUTABLE} -I ${PROJECT_SOURCE_DIR}/tools/i18n-locales-test.py)
+  endif()
 
   add_executable(pe_inspect tools/pe_inspect.cpp)
   target_link_libraries(pe_inspect PRIVATE larp_pe)

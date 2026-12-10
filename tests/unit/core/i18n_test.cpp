@@ -41,11 +41,19 @@ TEST(i18n_explicit_overrides_env_and_system_while_auto_uses_system) {
   CHECK(i18n::detail::select_tag("auto", "en", mixed) == "zh-CN");
   CHECK(i18n::detail::select_tag(std::nullopt, "SYSTEM", de) == "de");
   CHECK(i18n::detail::select_tag("xx-YY", "zh-CN", zh) == "en");
+  // `str::trim` is Unicode's white space: a tag of only that is no tag, and the
+  // environment's is used; one around a tag is trimmed off.
+  CHECK(i18n::detail::select_tag("\xE3\x80\x80\xC2\xA0", "zh-CN", en) == "zh-CN");
+  CHECK(i18n::detail::select_tag("\xE2\x80\x83" "de" "\xE3\x80\x80", "zh-CN", en) == "de");
+  CHECK(i18n::language_tag("\xC2\xA0pt_BR.UTF-8") == std::optional<std::string_view>("pt-BR"));
 }
 
 TEST(i18n_templates_and_display_width) {
   const std::array<std::string_view, 2> args = {"2133", "3200"};
   CHECK(i18n::detail::format_template("RAM {0} vs {1} {unknown} {9}", args) == "RAM 2133 vs 3200 {unknown} {9}");
+  // `usize::from_str` takes one leading `+`, and nothing else before the digits.
+  CHECK(i18n::detail::format_template("{+0}/{+1}", args) == "2133/3200");
+  CHECK(i18n::detail::format_template("{++0} {-0} { 0} {+}", args) == "{++0} {-0} { 0} {+}");
 
   CHECK(i18n::char_width(U'A') == 1);
   CHECK(i18n::char_width(U'中') == 2);
@@ -58,7 +66,7 @@ TEST(i18n_set_language_and_lookup) {
   i18n::set_language("de");
   CHECK(i18n::language() == "de");
   const auto de_text = i18n::lookup("look.color.black");
-  CHECK(de_text.has_value() && !de_text->empty());
+  CHECK(de_text == std::optional<std::string_view>("Schwarz"));
   CHECK(i18n::text("no.such.key") == "no.such.key");
 
   i18n::set_language("en");

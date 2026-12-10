@@ -1,5 +1,7 @@
 #include "larp/core/i18n.h"
 
+#include "larp/core/switch.h"
+
 #include <algorithm>
 #include <atomic>
 #include <charconv>
@@ -42,15 +44,8 @@ constexpr usize kCatalogCount = sizeof(kCatalogs) / sizeof(kCatalogs[0]);
 constexpr usize kUnset = std::numeric_limits<usize>::max();
 std::atomic<usize> g_selected{kUnset};
 
-std::string_view trim_ascii(std::string_view s) noexcept {
-  while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\r' || s.front() == '\n')) {
-    s.remove_prefix(1);
-  }
-  while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r' || s.back() == '\n')) {
-    s.remove_suffix(1);
-  }
-  return s;
-}
+// Rust's `str::trim`: Unicode's white space, not only ASCII's.
+std::string_view trim(std::string_view s) noexcept { return switches::detail::trimmed(s); }
 
 bool eq_ascii_ci(std::string_view a, std::string_view b) noexcept {
   if (a.size() != b.size()) return false;
@@ -66,12 +61,12 @@ bool eq_ascii_ci(std::string_view a, std::string_view b) noexcept {
 
 std::optional<std::string_view> non_empty(std::optional<std::string_view> s) noexcept {
   if (!s) return std::nullopt;
-  const std::string_view t = trim_ascii(*s);
+  const std::string_view t = trim(*s);
   return t.empty() ? std::nullopt : std::optional<std::string_view>(t);
 }
 
 std::optional<usize> find_index(std::string_view raw) {
-  std::string_view tag = trim_ascii(raw);
+  std::string_view tag = trim(raw);
   if (const usize cut = tag.find_first_of(".@"); cut != std::string_view::npos) {
     tag = tag.substr(0, cut);
   }
@@ -272,7 +267,9 @@ std::string format_template(std::string_view message, std::span<const std::strin
     usize index = 0;
     bool replaced = false;
     if (close != std::string_view::npos && close > 0) {
-      const auto [end, ec] = std::from_chars(rest.data(), rest.data() + close, index);
+      // Rust's `usize::from_str`: digits, after at most one `+`.
+      const usize sign = rest.front() == '+' ? 1 : 0;
+      const auto [end, ec] = std::from_chars(rest.data() + sign, rest.data() + close, index);
       if (ec == std::errc{} && end == rest.data() + close && index < args.size()) {
         out.append(args[index]);
         message = rest.substr(close + 1);
