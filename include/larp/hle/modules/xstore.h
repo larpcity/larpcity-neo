@@ -45,7 +45,8 @@ struct GameLicense {
   i64 expiration;
 };
 static_assert(sizeof(GameLicense) == 104 && offsetof(GameLicense, is_active) == 18 &&
-              offsetof(GameLicense, is_trial) == 21 && offsetof(GameLicense, pad0) == 22 &&
+              offsetof(GameLicense, is_trial_owned_by_this_user) == 19 &&
+              offsetof(GameLicense, is_disc_license) == 20 && offsetof(GameLicense, is_trial) == 21 && offsetof(GameLicense, pad0) == 22 &&
               offsetof(GameLicense, trial_seconds_remaining) == 24 && offsetof(GameLicense, trial_unique_id) == 28 &&
               offsetof(GameLicense, pad1) == 92 && offsetof(GameLicense, expiration) == 96);
 static_assert(std::has_unique_object_representations_v<GameLicense>, "no implicit padding");
