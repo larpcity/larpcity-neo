@@ -207,4 +207,6 @@ TEST(gpu_rt_jobs_pre_copy_uav_targets_include_dest_and_pool_once) {
   CK(got(1, 1, 3) == std::vector<u32>{1, 3});
   CK(got(1, 1, std::nullopt) == std::vector<u32>{1});
   CK(got(1, 2, 2) == std::vector<u32>{1, 2});
+  // The pool is the source: deduplicated against the source, not only the destination.
+  CK(got(1, 2, 1) == std::vector<u32>{1, 2});
 }
