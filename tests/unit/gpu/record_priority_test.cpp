@@ -31,8 +31,10 @@ TEST(gpu_list_recording_threads_are_raised_and_set_back_as_the_setting_asks) {
     before = GetThreadPriority(GetCurrentThread());
     larp::gpu::list::recording_priority();
     untouched = GetThreadPriority(GetCurrentThread());
-    // On: raised to HIGHEST.
+    // On: raised to HIGHEST. A frame-rate line under it switches nothing (only A/B does): were it to, the A/B
+    // half below would start raised and `after` would read HIGHEST.
     pf::detail::force_record_priority(1);
+    larp::gpu::list::record_priority_line();
     larp::gpu::list::recording_priority();
     raised = GetThreadPriority(GetCurrentThread());
     // A/B in its second half: set back to what it had.
@@ -58,7 +60,21 @@ TEST(gpu_list_recording_threads_are_raised_and_set_back_as_the_setting_asks) {
     highest_after = GetThreadPriority(GetCurrentThread());
     larp::gpu::list::record_priority_line();
   }).join();
+  int below_raised = 0, below_back = 0;
+  std::thread([&] {
+    // Set back to the priority it had, not to NORMAL.
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    pf::detail::force_record_priority(1);
+    larp::gpu::list::recording_priority();
+    below_raised = GetThreadPriority(GetCurrentThread());
+    pf::detail::force_record_priority(2);
+    larp::gpu::list::record_priority_line();
+    larp::gpu::list::recording_priority();
+    below_back = GetThreadPriority(GetCurrentThread());
+    larp::gpu::list::record_priority_line();
+  }).join();
   pf::detail::force_record_priority(std::nullopt);
+  CHECK(below_raised == THREAD_PRIORITY_HIGHEST && below_back == THREAD_PRIORITY_BELOW_NORMAL);
   CHECK(before == THREAD_PRIORITY_NORMAL && untouched == THREAD_PRIORITY_NORMAL);
   CHECK(raised == THREAD_PRIORITY_HIGHEST);
   CHECK(after == THREAD_PRIORITY_NORMAL);
