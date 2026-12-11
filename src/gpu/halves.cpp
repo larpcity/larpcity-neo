@@ -1,6 +1,7 @@
 #include "larp/gpu/halves.h"
 
 #include <algorithm>
+#include <atomic>
 #include <format>
 #include <string>
 #include <variant>
@@ -54,9 +55,12 @@ std::string places(const shader::emit::HostShader& host) {
 
 namespace {
 
+std::atomic<u64> g_odd_views{0};
+
 // Said once: a program moves halves through a view the integers do not serve
 // as the console's conversion would (`format` 0: not a typed buffer view).
 void once(u32 format) {
+  g_odd_views.fetch_add(1, std::memory_order_relaxed);
   LARP_LOG_ONCE(Warn, "gpu",
                 "16-bit halves: a program moves them as unsigned integers through a view that is no 16-bit float, "
                 "signed or unsigned buffer view (format 0: not a typed buffer view): they are read and written "
@@ -96,8 +100,11 @@ std::optional<descriptor::View> looked(const descriptor::View* view) {
   return std::nullopt;
 }
 
+u64 detail::odd_views() noexcept { return g_odd_views.load(std::memory_order_relaxed); }
+
 void translated(std::string_view hash, std::string_view stage, const shader::emit::HostShader& host) {
-  if (host.half_views.empty()) return;
+  // The places are put into words only when the line is said (as the Rust's debug! evaluates no field otherwise).
+  if (host.half_views.empty() || log_cap() < Level::Debug) return;
   const std::string places = detail::places(host);
   const u32 accesses = host.half_accesses;
   LARP_LOG(Debug, "gpu",

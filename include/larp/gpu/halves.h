@@ -34,9 +34,10 @@ namespace larp::gpu::halves {
 [[nodiscard]] std::optional<descriptor::View> twin(const descriptor::View& view);
 
 // What a half place's view is: a 16-bit unsigned view (used as it is: none),
-// a view with an unsigned twin (the twin), or another view (none at the place,
-// or not a typed buffer view, or of another format: the integers move
-// unconverted, where the console would convert them; said once: none).
+// a view with an unsigned twin (the twin), or another view (none: no view at
+// the place, not a typed buffer view, or a view of another format, through
+// which the integers move unconverted where the console would convert them;
+// a warning says so once, and detail::odd_views counts each).
 [[nodiscard]] std::optional<descriptor::View> looked(const descriptor::View* view);
 
 // A translation that moves halves through table places: said once per
@@ -59,6 +60,9 @@ inline constexpr u32 kUnsigned[3] = {12, 36, 57};
 [[nodiscard]] std::optional<u32> unsigned_twin(u32 format) noexcept;
 // The places as the debug line says them: "[(1, 4), (2, 0)]".
 [[nodiscard]] std::string places(const shader::emit::HostShader& host);
+// How many views `looked` found neither unsigned nor with a twin (the warning's
+// asks, said or not; tests).
+[[nodiscard]] u64 odd_views() noexcept;
 
 }  // namespace detail
 

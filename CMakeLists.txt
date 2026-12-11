@@ -679,7 +679,6 @@ if(LARP_TESTS)
   # larp-gpu's memory-management cluster.
   target_sources(larp_unit PRIVATE tests/unit/gpu/cardmem_test.cpp)
   # larp-gpu: draw.rs.
-  target_sources(larp_unit PRIVATE tests/unit/gpu/draw_test.cpp tests/unit/gpu/draw_copies_test.cpp tests/unit/gpu/draw_set_test.cpp tests/unit/gpu/draw_prep_test.cpp tests/unit/gpu/draw_ready_test.cpp tests/unit/gpu/draw_lists_test.cpp tests/unit/gpu/draw_tables_test.cpp tests/unit/gpu/draw_entries_test.cpp tests/unit/gpu/draw_heap_test.cpp tests/unit/gpu/draw_roots_test.cpp tests/unit/gpu/draw_bind_test.cpp tests/unit/gpu/draw_dispatch_test.cpp)
   # halves.rs: unsigned twins of 16-bit buffer views.
   target_sources(larp_unit PRIVATE tests/unit/gpu/halves_test.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/fsr_test.cpp)

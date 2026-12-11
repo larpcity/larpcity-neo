@@ -96,6 +96,17 @@ TEST(gpu_halves_twins_of_every_format_and_view_kind) {
     const ds::View v = ds::Shader{1, desc10(u, 1)};
     CK(!hv::looked(&v) && !hv::detail::unsigned_twin(u));
   }
+  // The none of an unsigned view (used as it is) is not the none of a view of another format (warned of): `looked`
+  // cannot tell them apart by its answer, so the warning's asks are counted.
+  const u64 odd = hv::detail::odd_views();
+  const ds::View as_is = ds::Shader{1, desc10(hv::detail::kUnsigned[0], 1)};
+  CK(!hv::looked(&as_is) && !hv::looked(nullptr) && hv::detail::odd_views() == odd);
+  const ds::View other = ds::Shader{1, desc10(2, 1)};  // R32G32B32A32_FLOAT: typed, no twin
+  CK(hv::detail::buffer_format(other) == std::optional<u32>(2) && !hv::twin(other));
+  CK(!hv::looked(&other) && hv::detail::odd_views() == odd + 1);
+  CK(!hv::looked(&constant) && hv::detail::odd_views() == odd + 2);
+  const ds::View half = ds::Shader{1, desc10(54, 1)};  // R16_FLOAT: a twin, no warning
+  CK(hv::looked(&half).has_value() && hv::detail::odd_views() == odd + 2);
 }
 
 TEST(gpu_halves_translated_says_the_places) {
