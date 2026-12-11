@@ -19,6 +19,7 @@
 #include "larp/hle/modules/display.h"
 #include "larp/hle/modules/lifecycle.h"
 #include "larp/hle/modules/storage.h"
+#include "larp/hle/modules/xasync.h"
 #include "larp/hle/modules/xgame.h"
 #include "larp/hle/modules/xgameruntime.h"
 #include "larp/hle/modules/xgamesave.h"
@@ -509,6 +510,16 @@ TEST(xstore_license_and_ownership_defaults) {
   CHECK(license.trial_seconds_remaining == 0);
   CHECK(license.trial_unique_id[0] == 0);
   CHECK(license.expiration == 0);
+  // Upstream #5480: what the title is given has its padding zeroed.
+  {
+    const std::vector<u8> raw = hle::xasync::bytes(license);
+    CHECK(raw.size() == 104);
+    CHECK(raw[22] == 0 && raw[23] == 0 && raw[92] == 0 && raw[93] == 0 && raw[94] == 0 && raw[95] == 0);
+    CHECK(raw[18] == 1);
+    xstore::GameLicense back{};
+    std::memcpy(&back, raw.data(), raw.size());
+    CHECK(text_of(back.sku_store_id) == "9NTESTSTORE1/0010" && back.is_active && back.expiration == 0);
+  }
 
   const Object* self = &xstore::object;
   const auto valid = slot<bool(const Object*, const void*)>(xstore::object, 22);
