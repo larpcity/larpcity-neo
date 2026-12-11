@@ -25,6 +25,76 @@ upstream/0110-slfg-camera-3838.patch
 common/0007-fg-missing-runtime-4191.patch
 # Test 5, upstream #3844 (in #4512; Cache: none): no panic when a table's list before is short of records.
 common/0008-table-list-records-3844.patch
+# Merged upstream after the pin (Cache: none): typed buffer views checked against the host's formats (#4179),
+# pipeline cache writes synced and empty entries made again (#4355), DLSS frame generation given up when NGX
+# refuses it (#3280). Not in series.amd (the first two do not apply there; the third is NVIDIA-only).
+upstream/0113-buffer-view-formats-4179.patch
+upstream/0114-pipeline-cache-sync-4355.patch
+upstream/0115-dlssfg-give-up-3280.patch
+# fab4a9d7 (adapted, Cache: none): rectangles() adds its vertex range in u64, so a wrapped range is refused.
+upstream/0116-rectangles-vertex-range-u64.patch
+# #5323 (Cache: none): a rectangle's fourth vertex rounded to f16 ties-to-even, NaN kept.
+upstream/0117-rect-f16-ties-to-even-5323.patch
+# #5122 (Cache: none): a relay's reference takes only what reached title memory.
+upstream/0118-relay-reference-stored-only-5122.patch
+# #4499 (adapted to common/0001, Cache: none): commit headroom sampled on guarded pipeline completions.
+upstream/0119-commit-headroom-guarded-builds-4499.patch
+# #5466 (Cache: none): a read lock's unlock leaves an open write lock alone.
+upstream/0120-wcheap-read-unlock-5466.patch
+# #5464 (Cache: none): ray-tracing updates checked for compatibility; overlapping builds get a barrier.
+upstream/0121-rt-update-checks-barriers-5464.patch
+# #5470 (Cache: none): removed and replaced shadows retired outside BUFFERS.write().
+upstream/0122-shadow-retire-outside-lock-5470.patch
+# #5473 (Cache: none): a stream pipeline's shader bytecode read unaligned.
+upstream/0123-stream-bytecode-unaligned-5473.patch
+# #5488 (Cache: none): a descriptor heap's shift table keeps its backing buffer alive.
+upstream/0124-shifts-keep-buffer-5488.patch
+# #5484 (Cache: none): barriers on the destination and positions pool before a ray-tracing structure copy.
+upstream/0125-rt-copy-barriers-5484.patch
+# #5522 (Cache: none): typed buffer views reach 4 KiB past their last element (open-sky fog and clouds).
+upstream/0126-typed-views-past-last-element-5522.patch
+# #5507 (Cache: none): cross-queue ray-tracing writes ordered against ray-tracing reads and writes.
+upstream/0127-rt-cross-queue-order-5507.patch
+# #5538 (Cache: none): streamed geometry's window registry read without tearing.
+upstream/0128-streamed-windows-seqlock-5538.patch
+# #5557 (Cache: none): a texture's stated layouts saturate their subresource bounds.
+upstream/0129-stated-layouts-saturate-5557.patch
+# #5556 (Cache: none): persistent descriptor table writes: zero-length, u64 bounds, release/acquire.
+upstream/0130-tablefill-writes-bounds-order-5556.patch
+# #5561 (Cache: none): a carded shadow copy is registered before it is published.
+upstream/0131-carded-before-published-5561.patch
+# #5576 (Cache: none): a twin copy's subresource range is clamped to the texture.
+upstream/0132-twin-copy-range-clamped-5576.patch
+# #2469 (Cache: none): the pipeline commit guard resumes and counts the page file's room to grow.
+upstream/0133-commit-guard-resumes-2469.patch
+# #2577 (Cache: none): DLSS frame generation at 4x keeps the title frame's deadline.
+upstream/0134-fg-4x-title-deadline-2577.patch
+# #716 (Cache: none): oversized indirect dispatches split into four parts.
+upstream/0135-indirect-split-four-716.patch
+# #3541 (Cache: none): an NVIDIA card DXVK reports with AMD's vendor id is not AMD.
+upstream/0136-dxvk-nvidia-not-amd-3541.patch
+# #3556 / #3563 (Cache: none): the frame clock paces by the title's cap after a live change.
+upstream/0137-frame-cap-live-change-3556.patch
+# #1266 / #2668 (Cache: none): the interface's cinematic bars across native ultrawide output.
+upstream/0138-interface-bars-ultrawide-1266.patch
+# #732 (Cache: none): under Wine, LARP_PIPELINE_BLOBS=0 keeps vkd3d-proton's own cache.
+upstream/0139-wine-blobs-off-keeps-vkd3d-cache-732.patch
+# #4011 ... #3328 (Cache: none): eleven larp-gpu fixes merged upstream after the pin (found by al-elessar on #90).
+upstream/0140-host-barrier-retains-twins-4011.patch
+upstream/0141-pages-past-directory-unmapped-4974.patch
+upstream/0142-meshlet-decode-bounds-nan-2004.patch
+upstream/0143-bvh-prebuild-guards-4927.patch
+upstream/0144-through-layouts-checked-1998.patch
+upstream/0145-wcheap-write-locks-balanced-5591.patch
+upstream/0146-copyback-subresource-footprints-5681.patch
+upstream/0147-slfg-kept-inputs-retired-4409.patch
+upstream/0148-last-two-static-samplers-3431.patch
+upstream/0149-global-barrier-common-2911.patch
+upstream/0150-wcdemand-failed-allocations-3328.patch
+# #5673 (Cache: none): frame generation's Present and the graphics queue's submissions serialized (#282).
+upstream/0151-graphics-queue-lock-5673.patch
+# #5145 (Cache: none): a retired staging slot's descriptor nulled before reuse (#158).
+upstream/0152-descriptor-retired-slots-5145.patch
 
 # Open (not merged) upstream changes, each OFF behind a switch until it is gated here. Only those whose
 # code is exactly the release's while the switch is off; the others are in series.release-open-extra.

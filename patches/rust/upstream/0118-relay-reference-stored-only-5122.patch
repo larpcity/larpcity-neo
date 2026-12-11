@@ -1,0 +1,220 @@
+Upstream larp fix carried by Neo: a relay's reference takes only what reached title memory (#5122)
+
+Purpose: What shaders wrote goes into title memory run by run (store_runs, host::write_mapped). A run whose store failed was still taken into the relay's reference (a PC copy's snapshot, a card copy's CPU side), so no later merge saw the card's bytes as new and the write was lost while the range was still declared. write_mapped now says whether every byte was written; relay_merge and card_merge_relay give their reference the card's bytes only where the run was stored.
+Roadmap: none (design/LESSONS-FROM-LARP.md part (d), D.1): a fix reviewed and merged upstream after the pin.
+Switch: none (on, as upstream).
+Quality: none expected; a write whose store failed is merged again later instead of being lost.
+Cache: none (crates/larp-gpu/src/shadow.rs and host.rs are not in the shader cache key).
+Measured: Upstream: its unit tests; no lock, hash or allocation added on the success path. Here: applies to both pins in series order, builds, and the crate's shadow tests (upstream's two among them) pass on both; not run in-game.
+Upstream: larpcity/larp #5122, commit cdaa2a70, taken with `git diff -U1 cdaa2a70^ cdaa2a70`, except that its two unit tests are put in a module of their own, relay_store_tests (with `use super::take_stored`), before window_reach_tests: as taken whole, git puts them into window_reach_tests in both pins' shadow.rs, where take_stored is not in scope and the crate's tests do not build.
+Applies-to: release 06c7b857 and amd 15c6efcd, in the order of each series.
+Moves-to-C++: when the shadow module's port is used at run time; then it is dropped.
+
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index 36df1bcb..5446eb7b 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -14197,4 +14197,5 @@ pub(crate) fn on_wine() -> bool {
+ /// Copies host memory into title memory after a submission (what shaders
+-/// wrote), leaving pages that are not mapped alone.
+-pub(crate) fn write_mapped(dst: *mut u8, src: *const u8, len: usize) {
++/// wrote), leaving pages that are not mapped alone. Whether every byte was
++/// written: if not, a 4 KiB piece or more was not (others may have been).
++pub(crate) fn write_mapped(dst: *mut u8, src: *const u8, len: usize) -> bool {
+     use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+@@ -14232,4 +14233,5 @@ pub(crate) fn write_mapped(dst: *mut u8, src: *const u8, len: usize) {
+     if len == 0 || write(dst as usize, len) {
+-        return;
++        return true;
+     }
++    let mut all = true;
+     for_pieces(dst as usize, len, 64 << 10, |at, n| {
+@@ -14238,2 +14240,3 @@ pub(crate) fn write_mapped(dst: *mut u8, src: *const u8, len: usize) {
+                 if !write(at, n) {
++                    all = false;
+                     crate::shadow::race(7, || format!("our write into title memory at {at:#x}+{n:#x} failed"));
+@@ -14243,2 +14246,3 @@ pub(crate) fn write_mapped(dst: *mut u8, src: *const u8, len: usize) {
+     });
++    all
+ }
+diff --git a/crates/larp-gpu/src/shadow.rs b/crates/larp-gpu/src/shadow.rs
+index 26e78881..2b825309 100644
+--- a/crates/larp-gpu/src/shadow.rs
++++ b/crates/larp-gpu/src/shadow.rs
+@@ -674,4 +674,5 @@ fn merge_piece(now: &[u8], was: &[u8], title: &mut [u8], at: usize, runs: &mut V
+ /// stays) is a run every few bytes ([`STORED`] counts them). The bytes
+-/// stored.
+-fn store_runs(start: usize, bytes: &[u8], runs: &[(usize, usize)]) -> usize {
++/// stored; the runs not wholly stored (title memory not writable there,
++/// `crate::host::write_mapped`) are added to `failed`, in order.
++fn store_runs(start: usize, bytes: &[u8], runs: &[(usize, usize)], failed: &mut Vec<(usize, usize)>) -> usize {
+     let (Some(&(first, _)), Some(&(last, n))) = (runs.first(), runs.last()) else {
+@@ -679,8 +680,12 @@ fn store_runs(start: usize, bytes: &[u8], runs: &[(usize, usize)]) -> usize {
+     };
++    let mut stored = 0;
+     crate::watch::our_write(start + first, last + n - first, || {
+         for &(a, n) in runs {
+-            crate::host::write_mapped((start + a) as *mut u8, bytes[a..a + n].as_ptr(), n);
++            if crate::host::write_mapped((start + a) as *mut u8, bytes[a..a + n].as_ptr(), n) {
++                stored += n;
++            } else {
++                failed.push((a, n));
++            }
+         }
+     });
+-    let stored: usize = runs.iter().map(|&(_, n)| n).sum();
+     #[cfg(feature = "diagnostics")]
+@@ -692,2 +697,34 @@ fn store_runs(start: usize, bytes: &[u8], runs: &[(usize, usize)]) -> usize {
+ 
++/// A relay's reference (`held`, the stretch of the copy's reference that
++/// starts at offset `from` of the merged stretch) takes what the card wrote
++/// (`now`), except where a run of the merge could not be stored (`failed`,
++/// offsets in the merged stretch, in order): there it keeps what it held,
++/// so the card's bytes still differ from it and the next merge that looks
++/// at the piece (a later flight's relay while a flight declares the range,
++/// or a card copy's landing) stores them again. Once the range is done
++/// with, a PC copy's snapshot goes, and bytes still not stored are lost.
++///
++/// The cost where title memory stays unwritable (decommitted under us):
++/// every later relay of the range stores those runs again, each through
++/// the store's 64 KiB and then 4 KiB pieces, for as long as the range is
++/// relayed. The refusal is logged for its first few occurrences and
++/// counted after (`race`).
++fn take_stored(held: &mut [u8], now: &[u8], from: usize, failed: &[(usize, usize)]) {
++    let end = from + held.len();
++    let mut at = from;
++    for &(a, n) in failed {
++        let (a, b) = (a.max(from), (a + n).min(end));
++        if a >= b {
++            continue;
++        }
++        if at < a {
++            held[at - from..a - from].copy_from_slice(&now[at - from..a - from]);
++        }
++        at = at.max(b);
++    }
++    if at < end {
++        held[at - from..].copy_from_slice(&now[at - from..]);
++    }
++}
++
+ /// Diagnostics, since the last frame-rate line, of [`store_runs`]: stores,
+@@ -2457,4 +2494,6 @@ impl Shadow {
+                 };
+-                // Only the runs the GPU changed ([`merge_piece`]).
+-                written += store_runs(start + at + first, &title, &runs);
++                // Only the runs the GPU changed ([`merge_piece`]). The last
++                // landing of the range: a run not stored stays in the copy
++                // alone, as where title memory is not there to read.
++                written += store_runs(start + at + first, &title, &runs, &mut Vec::new());
+             }
+@@ -2551,4 +2590,8 @@ impl Shadow {
+         merge_piece(now, held, title, 0, &mut runs);
+-        held.copy_from_slice(now);
+-        store_runs(start + at, title, &runs)
++        // The snapshot takes the card's bytes only where they reached title
++        // memory ([`take_stored`]), as it does not where it could not be read.
++        let mut failed = Vec::new();
++        let stored = store_runs(start + at, title, &runs, &mut failed);
++        take_stored(held, now, 0, &failed);
++        stored
+     }
+@@ -3271,3 +3314,4 @@ impl Shadow {
+             old.copy_from_slice(title);
+-            written = store_runs(start + at, title, &runs);
++            // The last landing: a run not stored stays in the copy alone.
++            written = store_runs(start + at, title, &runs, &mut Vec::new());
+         } else {
+@@ -3334,17 +3378,28 @@ impl Shadow {
+         let mut runs = Vec::new();
+-        for (a, b) in outside(at, at + n, skip) {
++        let parts = outside(at, at + n, skip);
++        for &(a, b) in &parts {
+             let (a, b) = (a - at, b - at);
+-            // Title memory that is not mapped: the CPU's side keeps what
+-            // the card wrote, as before; `title` is scratch then.
+             merge_piece(&gpu[a..b], &held[a..b], &mut title[a..b], a, &mut runs);
+-            held[a..b].copy_from_slice(&gpu[a..b]);
+-        }
+-        if !mapped && !runs.is_empty() {
+-            let id = self.id;
+-            race(5, || format!("copy {id} (card): merge of {:#x}+{n:#x} into its CPU side only, title memory not there", start + at));
+         }
+         if !mapped {
++            // Title memory that is not mapped: the CPU's side keeps what
++            // the card wrote, as before; `title` is scratch then.
++            for &(a, b) in &parts {
++                held[a - at..b - at].copy_from_slice(&gpu[a - at..b - at]);
++            }
++            if !runs.is_empty() {
++                let id = self.id;
++                race(5, || format!("copy {id} (card): merge of {:#x}+{n:#x} into its CPU side only, title memory not there", start + at));
++            }
+             return 0;
+         }
+-        store_runs(start + at, title, &runs)
++        // The CPU's side takes the card's bytes only where they reached
++        // title memory ([`take_stored`]).
++        let mut failed = Vec::new();
++        let stored = store_runs(start + at, title, &runs, &mut failed);
++        for &(a, b) in &parts {
++            let (a, b) = (a - at, b - at);
++            take_stored(&mut held[a..b], &gpu[a..b], a, &failed);
++        }
++        stored
+     }
+@@ -5101,2 +5156,54 @@ mod tests {
+ 
++#[cfg(test)]
++mod relay_store_tests {
++    use super::take_stored;
++    /// A relay's reference takes the card's bytes where their run was
++    /// stored and keeps its own where it was not, also for a part that
++    /// starts inside the merged stretch or cuts a failed run.
++    #[test]
++    fn a_reference_keeps_its_bytes_where_the_store_failed() {
++        let now: Vec<u8> = (0..32).map(|i| 100 + i).collect();
++        let mut held = vec![0u8; 32];
++        take_stored(&mut held, &now, 0, &[(4, 4), (20, 2)]);
++        for (i, &b) in held.iter().enumerate() {
++            let failed = (4..8).contains(&i) || (20..22).contains(&i);
++            assert_eq!(b, if failed { 0 } else { now[i] }, "byte {i}");
++        }
++        // A part of the stretch from offset 6 on (offsets 6..16).
++        let mut held = vec![0u8; 10];
++        take_stored(&mut held, &now[6..16], 6, &[(4, 4), (14, 8)]);
++        assert_eq!(held, [0, 0, 108, 109, 110, 111, 112, 113, 0, 0]);
++        // Nothing failed: the whole of it.
++        let mut held = vec![0u8; 32];
++        take_stored(&mut held, &now, 0, &[]);
++        assert_eq!(held, now);
++    }
++
++    /// A store into memory that cannot be written says so; one into our
++    /// own memory says it is whole.
++    #[test]
++    fn a_store_into_memory_not_there_is_reported() {
++        use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc, VirtualFree};
++        let bytes = [7u8; 64];
++        // SAFETY: memory of the test's own, reserved and then committed in part.
++        unsafe {
++            let region = VirtualAlloc(std::ptr::null(), 0x2000, MEM_RESERVE, PAGE_READWRITE);
++            assert!(!region.is_null());
++            assert!(!VirtualAlloc(region, 0x1000, MEM_COMMIT, PAGE_READWRITE).is_null());
++            let at = region.cast::<u8>();
++            assert!(crate::host::write_mapped(at, bytes.as_ptr(), 64));
++            assert_eq!(std::slice::from_raw_parts(at, 64), &bytes);
++            // Across the end of the committed page: its last 32 bytes are
++            // written, the reserved page's are not, and it is not whole.
++            assert_eq!(std::slice::from_raw_parts(at.add(0x1000 - 32), 32), &[0u8; 32]);
++            assert!(!crate::host::write_mapped(at.add(0x1000 - 32), bytes.as_ptr(), 64));
++            // What lies outside the piece that failed still lands, which
++            // `take_stored` rests on.
++            assert_eq!(std::slice::from_raw_parts(at.add(0x1000 - 32), 32), &bytes[..32]);
++            assert!(!crate::host::write_mapped(at.add(0x1000), bytes.as_ptr(), 64));
++            assert_ne!(VirtualFree(region, 0, MEM_RELEASE), 0);
++        }
++    }
++}
++
+ #[cfg(test)]

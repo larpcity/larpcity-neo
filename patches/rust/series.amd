@@ -19,3 +19,66 @@ common/0008-table-list-records-3844.patch
 # Neo own (Test 3.1): the blob writer and the warm manifest.
 common/0005-blob-writer-keeps-up.patch
 common/0006-manifest-runtime-vars.patch
+# fab4a9d7 (adapted for this line, Cache: none): rectangles() adds its vertex range in u64; upstream/0116 is the
+# release line's.
+amd/0116-rectangles-vertex-range-u64.patch
+# #5323 (Cache: none): the same file as the release line's.
+upstream/0117-rect-f16-ties-to-even-5323.patch
+# #4179 (adapted for this line, Cache: none): typed buffer views checked against the host's format support.
+amd/0113-buffer-view-formats-4179.patch
+# #4355 (adapted for this line, Cache: none): pipeline cache entries synced before the rename, empty ones are misses.
+amd/0114-pipeline-cache-sync-4355.patch
+# #5122 (Cache: none): the same change as the release line's.
+upstream/0118-relay-reference-stored-only-5122.patch
+# #4499 (adapted for this line, Cache: none): the release line's upstream/0119.
+amd/0119-commit-headroom-guarded-builds-4499.patch
+# #5466 (Cache: none): a read lock's unlock leaves an open write lock alone.
+upstream/0120-wcheap-read-unlock-5466.patch
+# #5464 (Cache: none): ray-tracing updates checked for compatibility; overlapping builds get a barrier.
+upstream/0121-rt-update-checks-barriers-5464.patch
+# #5470 (Cache: none): removed and replaced shadows retired outside BUFFERS.write().
+upstream/0122-shadow-retire-outside-lock-5470.patch
+# #5473 (Cache: none): a stream pipeline's shader bytecode read unaligned.
+upstream/0123-stream-bytecode-unaligned-5473.patch
+# #5488 (Cache: none): the same change as the release line's.
+upstream/0124-shifts-keep-buffer-5488.patch
+# #5484 (adapted for this line, Cache: none): the release line's upstream/0125.
+amd/0125-rt-copy-barriers-5484.patch
+# #5522 (Cache: none): the same change as the release line's.
+upstream/0126-typed-views-past-last-element-5522.patch
+# #5507 (adapted for this line, Cache: none): the release line's upstream/0127.
+amd/0127-rt-cross-queue-order-5507.patch
+# #5538 (Cache: none): streamed geometry's window registry read without tearing.
+upstream/0128-streamed-windows-seqlock-5538.patch
+# #5557 (Cache: none): a texture's stated layouts saturate their subresource bounds.
+upstream/0129-stated-layouts-saturate-5557.patch
+# #5556 (Cache: none): persistent descriptor table writes: zero-length, u64 bounds, release/acquire.
+upstream/0130-tablefill-writes-bounds-order-5556.patch
+# #5561 (Cache: none): a carded shadow copy is registered before it is published.
+upstream/0131-carded-before-published-5561.patch
+# #5576 (Cache: none): a twin copy's subresource range is clamped to the texture.
+upstream/0132-twin-copy-range-clamped-5576.patch
+# #2469 (Cache: none): the pipeline commit guard resumes and counts the page file's room to grow.
+upstream/0133-commit-guard-resumes-2469.patch
+# #2577 (0134) is not on this line: its pacer is not in 15c6efcd.
+# #716 (Cache: none): oversized indirect dispatches split into four parts.
+upstream/0135-indirect-split-four-716.patch
+# #3541 (Cache: none): an NVIDIA card DXVK reports with AMD's vendor id is not AMD.
+upstream/0136-dxvk-nvidia-not-amd-3541.patch
+# #3556 (0137) is not on this line: its frame.rs has frame::setting_rate for this.
+# #1266 / #2668 (Cache: none): the interface's cinematic bars across native ultrawide output.
+upstream/0138-interface-bars-ultrawide-1266.patch
+# #732 (Cache: none): under Wine, LARP_PIPELINE_BLOBS=0 keeps vkd3d-proton's own cache.
+upstream/0139-wine-blobs-off-keeps-vkd3d-cache-732.patch
+# #4011 ... #3328 (Cache: none): the seven of 0140-0150 that apply here. 0143 (#4927) and 0148 (#3431) do not apply;
+# 0147 (#4409) and 0149 (#2911) apply but in other functions of this source, so they are left out.
+upstream/0140-host-barrier-retains-twins-4011.patch
+upstream/0141-pages-past-directory-unmapped-4974.patch
+upstream/0142-meshlet-decode-bounds-nan-2004.patch
+upstream/0144-through-layouts-checked-1998.patch
+upstream/0145-wcheap-write-locks-balanced-5591.patch
+upstream/0146-copyback-subresource-footprints-5681.patch
+upstream/0150-wcdemand-failed-allocations-3328.patch
+# #5673 (0151) does not apply to this line's host.rs.
+# #5145 (Cache: none): a retired staging slot's descriptor nulled before reuse (#158), without upstream's device test.
+amd/0152-descriptor-retired-slots-5145.patch
