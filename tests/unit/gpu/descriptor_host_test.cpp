@@ -989,6 +989,12 @@ TEST(gpu_descriptor_shifts_keep_their_buffer_alive) {
   CK(!gone);
   dh::write_shift(region.get(), 7, 8);
   CK(memory[7] == 8);
+  // The same shift again is not written (a sentinel in the slot stays); another one is.
+  memory[7] = 0xDEADBEEF;
+  dh::write_shift(region.get(), 7, 8);
+  CK(memory[7] == 0xDEADBEEF);
+  dh::write_shift(region.get(), 7, 4);
+  CK(memory[7] == 4);
   dh::write_shift(region.get(), dh::kSlotStridesCount, 4);  // past the table: nothing
   region.reset();
   CK(gone);
