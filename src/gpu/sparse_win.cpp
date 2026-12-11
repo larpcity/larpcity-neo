@@ -19,7 +19,12 @@
 #include "larp/gpu/pieces.h"
 
 #include <d3d12.h>
-#include <dxgi1_4.h>
+
+// host_adapter.h's adapter_memory, declared here: that header and host_memory.h each define a host::MemoryInfo of
+// their own, so the two cannot be included together.
+namespace larp::gpu::host {
+[[nodiscard]] u64 adapter_memory(void* adapter);
+}  // namespace larp::gpu::host
 
 namespace larp::gpu::sparse {
 
@@ -86,13 +91,9 @@ SparseCalls real_sparse_calls() {
   };
   c.env = [](const char* name) { return env::var(wide(name).c_str()); };
   c.on_wine = [] { return host::on_wine(); };
-  // host::adapter_memory: the adapter's DedicatedVideoMemory.
   c.adapter_memory = []() -> u64 {
     host::Host* h = host::host();
-    if (h == nullptr || h->adapter == nullptr) return 0;
-    DXGI_ADAPTER_DESC desc{};
-    if (FAILED(static_cast<IDXGIAdapter3*>(h->adapter)->GetDesc(&desc))) return 0;
-    return static_cast<u64>(desc.DedicatedVideoMemory);
+    return h != nullptr ? host::adapter_memory(h->adapter) : 0;
   };
   c.switch_on = switch_on;
   c.create_reserved = [](u64 width, u32 state) -> Created {

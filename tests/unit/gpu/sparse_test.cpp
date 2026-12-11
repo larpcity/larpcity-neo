@@ -122,6 +122,7 @@ TEST(sparse_geometry_is_whole_on_a_16gb_card_and_ray_tracing_pools_stay_sparse) 
   s.w.vram = u64{16'064} << 20;
   CK(sp::Sparse::make(4 * kC, kC, 0, sp::Class::Geometry) == nullptr);
   CK(sp::Sparse::make(4 * kC, kC, 0, sp::Class::Positions) != nullptr);
+  CK(sp::Sparse::make(4 * kC, kC, 0, sp::Class::Structures) != nullptr);
   s.w.vram = u64{12} << 30;
   CK(sp::Sparse::make(4 * kC, kC, 0, sp::Class::Geometry) != nullptr);
 }
