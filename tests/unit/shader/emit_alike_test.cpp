@@ -83,9 +83,13 @@ std::optional<Analysed> analysed(const std::vector<u32>& words, const std::vecto
   return Analysed{std::move(*p), std::move(*st), std::move(*a)};
 }
 
+// The block that starts at `offset`. A miss fails the test, as the Rust's unwrap() does, instead of handing a
+// sentinel on to checks that might pass with it.
 usize block_at(const ir::Program& p, usize offset) {
   for (usize b = 0; b < p.blocks.size(); ++b)
     if (p.blocks[b].offset == offset) return b;
+  std::printf("  no block starts at %#zx\n", static_cast<size_t>(offset));
+  CHECK(!"block_at: no such block");
   return ~usize{0};
 }
 
@@ -95,6 +99,9 @@ ir::Value written(const ir::Program& p, usize offset, ir::Reg reg) {
     for (const auto& i : b.insts)
       if (i.machine.offset == offset)
         if (const auto w = i.write(reg)) return *w;
+  // As block_at: a miss fails the test.
+  std::printf("  nothing at %#zx writes the register\n", static_cast<size_t>(offset));
+  CHECK(!"written: no such write");
   return ir::Value{~0u};
 }
 
