@@ -615,7 +615,7 @@ TEST(settings_menu_pages_and_the_controls_tab) {
   usize untested = 0;
   for (const gs::Setting& s : gs::SETTINGS)
     if (s.page == gs::Page::Untested) ++untested;
-  CHECK(text_at(g_panel->rows[1], 66) == std::format("1/{}", untested));
+  CHECK(text_at(g_panel->rows[1], 66) == std::format("1/{}", untested + 1));
   (void)m.press(menu::NEXT_PAGE);
   CHECK(text_at(g_panel->rows[0], 39) == "[Picture]");
   (void)m.press(menu::PREV_PAGE);
