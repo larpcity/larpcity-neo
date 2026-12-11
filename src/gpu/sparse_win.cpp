@@ -19,6 +19,7 @@
 #include "larp/gpu/pieces.h"
 
 #include <d3d12.h>
+#include <dxgi1_4.h>
 
 namespace larp::gpu::sparse {
 
@@ -85,6 +86,14 @@ SparseCalls real_sparse_calls() {
   };
   c.env = [](const char* name) { return env::var(wide(name).c_str()); };
   c.on_wine = [] { return host::on_wine(); };
+  // host::adapter_memory: the adapter's DedicatedVideoMemory.
+  c.adapter_memory = []() -> u64 {
+    host::Host* h = host::host();
+    if (h == nullptr || h->adapter == nullptr) return 0;
+    DXGI_ADAPTER_DESC desc{};
+    if (FAILED(static_cast<IDXGIAdapter3*>(h->adapter)->GetDesc(&desc))) return 0;
+    return static_cast<u64>(desc.DedicatedVideoMemory);
+  };
   c.switch_on = switch_on;
   c.create_reserved = [](u64 width, u32 state) -> Created {
     ID3D12Device* d = device();
