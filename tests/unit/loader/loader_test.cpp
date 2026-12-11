@@ -568,6 +568,13 @@ TEST(loader_prepare_rejects_missing_or_truncated_nt_headers) {
   const std::vector<u8> ok = minimal_pe_header(240, 0x40 + 4 + 20 + 240);
   CHECK(d::file_header_offset(ok) == std::optional<usize>(0x44));
   CHECK(d::optional_header_offset(ok) == std::optional<usize>(0x58));
+  // The right signature with the file header one byte short of the file's end: none; exactly at it: found.
+  for (const usize size : {usize{0x40 + 4 + 19}, usize{0x40 + 4 + 20}}) {
+    std::vector<u8> sig(size, 0);
+    std::memcpy(sig.data() + 0x3C, &lfanew, 4);
+    std::memcpy(sig.data() + 0x40, "PE\0\0", 4);
+    CHECK(d::file_header_offset(sig).has_value() == (size == 0x40 + 4 + 20));
+  }
 }
 
 TEST(loader_prepare_rejects_an_optional_header_truncated_by_the_file_end) {
@@ -583,4 +590,9 @@ TEST(loader_prepare_dir64_target_rejects_page_offset_overflow) {
   CHECK(!d::dir64_target(0xFFFFFFFFu, 0x9800).has_value());
   CHECK(!d::tls_callbacks_rva(0xFFFFFFFFu - 23).has_value());
   CHECK(d::tls_callbacks_rva(0x2000) == std::optional<u32>(0x2018));
+  // Only DIR64 entries patch: HIGHLOW (3) and ABSOLUTE (0) at a page that fits are none.
+  CHECK(!d::dir64_target(0x2000, 0x3123).has_value() && !d::dir64_target(0x2000, 0x0123).has_value());
+  // The exact fits at the top of the 4 GiB: found, one past them: none.
+  CHECK(d::dir64_target(0xFFFFFFFFu - 0x800, 0xA800) == std::optional<u32>(0xFFFFFFFFu));
+  CHECK(d::tls_callbacks_rva(0xFFFFFFFFu - 24) == std::optional<u32>(0xFFFFFFFFu));
 }
