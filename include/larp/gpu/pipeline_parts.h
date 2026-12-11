@@ -975,6 +975,8 @@ inline void publish_phase_flag(std::mutex& mu, std::condition_variable& availabl
 // LARP_PIPELINE_HOLD_PRIORITY=normal|below: whether the workers run at
 // normal priority while the title is held at its menu.
 [[nodiscard]] bool parse_raise_in_hold(std::optional<std::string_view> value);
+// LARP_NEO_WORKERS_IN_PLAY_CAP: on for "1" or "on" (any case), trimmed; off for anything else or unset.
+[[nodiscard]] bool parse_workers_in_play_cap(std::optional<std::string_view> value);
 [[nodiscard]] constexpr bool raised_now(bool holding, bool raise_in_hold) noexcept {
   return holding && raise_in_hold;
 }

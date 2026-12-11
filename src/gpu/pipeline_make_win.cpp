@@ -868,11 +868,7 @@ void publish_phase(std::atomic<bool>& flag, bool value) {
 usize neo_in_play_workers_for(usize steady) {
   static const bool on = [] {
     const auto v = env("LARP_NEO_WORKERS_IN_PLAY_CAP");
-    std::string_view t = v ? std::string_view(*v) : std::string_view();
-    while (!t.empty() && (t.front() == ' ' || t.front() == '\t')) t.remove_prefix(1);
-    while (!t.empty() && (t.back() == ' ' || t.back() == '\t' || t.back() == '\r' || t.back() == '\n'))
-      t.remove_suffix(1);
-    const bool asked = t == "1" || (t.size() == 2 && _strnicmp(t.data(), "on", 2) == 0);
+    const bool asked = detail::parse_workers_in_play_cap(v ? std::optional<std::string_view>(*v) : std::nullopt);
     LARP_LOG(Info, "gpu",
              "neo: pipeline workers capped at 2 after the world's load (upstream #3740) (LARP_NEO_WORKERS_IN_PLAY_CAP, "
              "off unless 1)",
@@ -1553,6 +1549,12 @@ bool parse_raise_in_hold(std::optional<std::string_view> value) {
   if (!value) return false;
   const std::string v = lower(trim(*value));
   return v == "normal" || v == "1";
+}
+
+bool parse_workers_in_play_cap(std::optional<std::string_view> value) {
+  if (!value) return false;
+  const std::string v = lower(trim(*value));
+  return v == "1" || v == "on";
 }
 
 // kBoostChecking is stored before `still_making` looks, as the worker gives
