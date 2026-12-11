@@ -248,6 +248,19 @@ std::vector<u8> detail::encode(std::span<const Place> places) {
 
 bool take_run_own() noexcept { return std::exchange(t_run_own, false); }
 
+void detail::use_made(std::optional<std::vector<Words>> samplers) {
+  Made* made = nullptr;
+  if (samplers) {
+    made = new Made;
+    made->samplers = std::move(*samplers);
+  }
+  Made* const was = g_made.exchange(made, std::memory_order_acq_rel);
+  if (was != nullptr) {
+    for (ID3D12RootSignature* const root : was->roots) root->Release();
+    delete was;
+  }
+}
+
 std::string_view identity() {
   Made* const made = g_made.load(std::memory_order_acquire);
   if (made == nullptr) return "unordered";

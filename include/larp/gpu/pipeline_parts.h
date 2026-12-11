@@ -562,6 +562,8 @@ using Place = std::pair<u32, std::optional<std::array<u64, 2>>>;
                                         std::span<const shader::emit::StaticSampler> samplers,
                                         const std::function<std::array<u64, 2>()>& run,
                                         const std::function<void(const Words&)>& unlisted);
+// Tests: the samplers made, by place, as `prime` leaves them (no roots); none: as before `prime`.
+void use_made(std::optional<std::vector<Words>> samplers);
 }  // namespace detail
 
 }  // namespace samplers

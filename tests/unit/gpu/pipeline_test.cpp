@@ -815,7 +815,10 @@ TEST(gpu_pipeline_sampler_generation_passes_over_earlier_blobs) {
     const std::vector<u8> before = concat_bytes({text_bytes("sampler places"), le_bytes(place)});
     const sm::detail::Place one[] = {{place, std::nullopt}};
     const std::vector<u8> now = sm::detail::encode(one);
-    CHECK(now == concat_bytes({text_bytes("sampler places"), le_bytes(sm::kGeneration), le_bytes(place)}));
+    // The generation as a literal: a C++-only change of kGeneration from the Rust's GENERATION = 1 shows here.
+    const u32 generation = 1;
+    CHECK(sm::kGeneration == generation);
+    CHECK(now == concat_bytes({text_bytes("sampler places"), le_bytes(generation), le_bytes(place)}));
     CHECK(now != before);
     CHECK(named_with(now) != named_with(before));
   }
@@ -1868,4 +1871,22 @@ TEST(gpu_pipeline_make_queue_lanes_and_makers) {
     CHECK(w->needs_blob_only(pressed) &&
           pl::manifest::warm_decision(pl::manifest::Mode::On, true, true, true) == pl::manifest::Warm::Skip);
   }
+}
+
+// The real `places` (not only `places_in`): a sampler at a place that is not its kTitle index makes the name this
+// run's own, which `take_run_own` reports once; a title sampler at its own index does not.
+TEST(gpu_pipeline_sampler_places_marks_a_run_own_name) {
+  namespace sm = pl::samplers;
+  (void)sm::take_run_own();
+  sm::detail::use_made(std::vector<sm::Words>{sm::kTitle[3], sm::kTitle[1]});
+  const shader::emit::StaticSampler moved = sampler_of(sm::kTitle[3]);
+  const shader::emit::StaticSampler kept = sampler_of(sm::kTitle[1]);
+  CHECK(sm::identity() == "this run's places");
+  const std::vector<u8> title = sm::places(nullptr, std::span(&kept, 1));
+  CHECK(title.size() == 14 + 4 + 4 && !sm::take_run_own());
+  const std::vector<u8> own = sm::places(nullptr, std::span(&moved, 1));
+  CHECK(own.size() == 14 + 4 + 4 + 16);
+  CHECK(sm::take_run_own() && !sm::take_run_own());
+  sm::detail::use_made(std::nullopt);
+  CHECK(sm::identity() == "unordered");
 }
