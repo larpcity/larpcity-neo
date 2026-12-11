@@ -520,6 +520,13 @@ TEST(release_controls_into_the_pad) {
   const controls::Controls fm = controls::resolve(f, more);
   CHECK(fm.ads_sensitivity == 0.5f && fm.walk_scale == 0.6f && fm.drag_range == 800.0f && !fm.lmb_melee);
   CHECK(!fm.wheel_radial_panels);
+  // The file's "1" turns it on with the environment unset (and the file wins over it either way).
+  controls::Entries on_file;
+  on_file["wheel_radial_panels"] = "1";
+  CHECK(controls::resolve(on_file, {}).wheel_radial_panels);
+  controls::Env off_env;
+  off_env.wheel_radial_panels = "0";
+  CHECK(controls::resolve(on_file, off_env).wheel_radial_panels);
   CHECK(fm.vehicle_auto_center == controls::AutoCenterMode::Auto);
   CHECK(controls::parse_auto_center(" PC ") == controls::AutoCenterMode::Auto &&
         controls::parse_auto_center("no") == controls::AutoCenterMode::Off &&
