@@ -74,7 +74,8 @@ void hide_panel() {
 }
 
 // Whether a row of a page is one of the three and no option.
-constexpr bool special(usize o) noexcept { return o >= IMPORT_ROW; }
+constexpr usize SHADOW_OFF_ROW = IMPORT_ROW - 1;
+constexpr bool special(usize o) noexcept { return o >= SHADOW_OFF_ROW; }
 
 // Where `pick` stands in an option's picks: the default first.
 constexpr usize index_of(Pick pick) noexcept { return pick ? *pick + 1 : 0; }
@@ -206,6 +207,7 @@ std::vector<usize> on_page(const State& s, usize page) {
     if (s.opts[i].def->page == target) list.push_back(i);
   // The first page ends with the menu's style and the export and import of
   // the settings.
+  if (page == TAB_UNTESTED) list.insert(list.begin(), SHADOW_OFF_ROW);
   if (page == TAB_PICTURE) list.insert(list.end(), {STYLE_ROW, EXPORT_ROW, IMPORT_ROW});
   return list;
 }
@@ -355,6 +357,11 @@ void show(const State& s) {
     }
     const usize o = list[top + slot];
     const bool selected = top + slot == at;
+    if (o == SHADOW_OFF_ROW) {
+      rows.push_back(row(selected ? Band::Selected : Band::Plain,
+                         {span(LABEL_AT, "Disable switchable shadows", selected ? Tone::Heading : Tone::Text)}));
+      continue;
+    }
     if (special(o)) {
       const std::string_view label = o == STYLE_ROW    ? "look.menu_style.label"
                                      : o == EXPORT_ROW ? "look.share.export.label"
@@ -395,6 +402,8 @@ void show(const State& s) {
   std::vector<std::string> about;
   if (selected != nullptr) {
     about = detail::wrap(setting_about(*selected->def), COLUMNS - 2);
+  } else if (cursor_row == SHADOW_OFF_ROW) {
+    about = detail::wrap("Turn off distant-light RT, moving-object RT, tinted, long and particle shadows.", COLUMNS - 2);
   } else if (cursor_row == STYLE_ROW) {
     about = detail::wrap(texts::text("look.menu_style.about"), COLUMNS - 2);
   } else if (cursor_row == EXPORT_ROW) {
@@ -518,6 +527,30 @@ void act_on(State& s, u32 act, Instant now) {
   const usize at = std::min(s.menu.cursor[page], list.size() - 1);
   const usize o = list[at];
   s.menu.note.reset();
+  if (o == SHADOW_OFF_ROW && (act & CONFIRM)) {
+    constexpr std::string_view keys[] = {"rt_lod_light_shadows", "rt_dynamic_shadows", "shadow_alpha_tinted_shadows",
+                                         "shadow_long_shadows", "shadow_particle_shadows"};
+    auto updated = s.file;
+    for (const auto key : keys) updated.set(key, "off", game::settings::Page::Untested);
+    std::string why;
+    if (!save(s.path, updated.text(), &why)) {
+      s.menu.note = why;
+      return;
+    }
+    s.file = std::move(updated);
+    for (Opt& opt : s.opts) {
+      for (const auto key : keys) {
+        if (opt.def->key != key) continue;
+        const auto pick = parse(*opt.def, "off");
+        if (!pick) continue;
+        opt.wanted = *pick;
+        opt.queued = *pick;
+      }
+    }
+    g_queued.store(true, std::memory_order_release);
+    s.menu.note = "Five shadow switches set to off.";
+    return;
+  }
   if (special(o) && (act & CONFIRM)) {
     s.menu.note = std::string(o == STYLE_ROW ? kNoNewLook : o == EXPORT_ROW ? kNoExport : kNoImport);
     return;
