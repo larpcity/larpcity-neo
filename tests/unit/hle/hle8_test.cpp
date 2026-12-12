@@ -285,4 +285,27 @@ TEST(app_cli) {
   CHECK(parse_of({"zip-logs"})->command == Command::ZipLogs);
   CHECK(!parse_of({"zip-logs", "--output", "elsewhere"}).has_value());
   CHECK(!parse_of({"nvprofile"}).has_value());
+
+  // clap gives every command `-h` and `--help`: the help, not an error, and
+  // `run -h` never takes `-h` for the executable.
+  const auto is_help = [&](std::vector<std::string> args) {
+    const auto parsed = parse_of(std::move(args));
+    return parsed.has_value() && parsed->command == Command::Help;
+  };
+  for (const char* help : {"-h", "--help"}) {
+    for (const char* command : {"run", "config", "zip-logs", "nv-profile", "inspect"})
+      CHECK(is_help({command, help}));
+    CHECK(is_help({"run", "game.exe", "--execute", help}));
+    CHECK(is_help({"nv-profile", "--mb", "1024", help}));
+    CHECK(is_help({"--lang", "de", "config", help}));
+    // After `--` it is the title's.
+    cli = parse_of({"run", "game.exe", "--", help});
+    REQUIRE(cli.has_value());
+    CHECK(cli->command == Command::Run && cli->run.title_args == std::vector<std::string>({help}));
+  }
+  // Another short option is no executable either; `-` alone is a value.
+  CHECK(!parse_of({"run", "-x"}).has_value());
+  CHECK(!parse_of({"run", "game.exe", "-x"}).has_value());
+  cli = parse_of({"run", "-"});
+  CHECK(cli.has_value() && cli->run.exe == "-");
 }
