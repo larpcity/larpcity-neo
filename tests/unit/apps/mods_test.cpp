@@ -157,7 +157,7 @@ TEST(mods_a_file_name_seen_in_an_earlier_folder_is_skipped) {
 }
 
 TEST(mods_with_no_host_known_a_host_folder_is_a_folder_like_any) {
-  // The AMD line's list is empty: every file is loaded, in name order.
+  // An empty list (an empty ASI_HOSTS line): every file is loaded, in name order.
   const Ran ran = run({folder(kRoot, {L"HostMenu.asi", L"Host.dll", L"Alpha.asi"})}, {}, {});
   CHECK((ran.events == Events{loaded(L"C:\\Larp\\mods\\Alpha.asi"), loaded(L"C:\\Larp\\mods\\Host.dll"),
                               loaded(L"C:\\Larp\\mods\\HostMenu.asi")}));
@@ -167,6 +167,34 @@ TEST(mods_no_folder_and_empty_folders_load_nothing) {
   CHECK(run({}, {}).events.empty());
   const Ran ran = run({{}, {}, {}}, {});
   CHECK(ran.asked.empty() && ran.events.empty());
+}
+
+// ---- the hosts this build leaves .asi files to (cmake/Mods.cmake, issue #300) ----
+// With ViceHook in a mods folder its ViceMenu.asi is ViceHook's to load, in every flavor: the release's list
+// in its mods.rs, the released list's names where the build has none to read (the AMD line, the C++ GPU
+// layer). With an empty list larp loaded ViceMenu.asi itself as well.
+
+TEST(mods_the_builds_hosts_leave_vicehooks_asi_to_it) {
+  const Ran ran = run({folder(kRoot, {L"ViceMenu.asi", L"ViceHook.dll"})}, {}, mods::release_hosts());
+  CHECK((ran.asked == Paths{L"C:\\Larp\\mods\\ViceHook.dll"}));
+  CHECK((ran.events == Events{loaded(L"C:\\Larp\\mods\\ViceHook.dll"),
+                              left(L"C:\\Larp\\mods\\ViceMenu.asi", L"C:\\Larp\\mods\\ViceHook.dll")}));
+}
+
+TEST(mods_with_the_builds_hosts_a_vicehook_that_fails_leaves_its_asi_to_larp) {
+  const Ran ran = run({folder(kRoot, {L"ViceMenu.asi", L"ViceHook.dll"})}, {"ViceHook.dll"}, mods::release_hosts());
+  CHECK((ran.events == Events{failed(L"C:\\Larp\\mods\\ViceHook.dll", 126), loaded(L"C:\\Larp\\mods\\ViceMenu.asi")}));
+}
+
+TEST(mods_with_the_builds_hosts_an_asi_without_vicehook_beside_it_is_loaded_by_larp) {
+  // No ViceHook; ViceHook in another folder; a DLL that is no host beside the .asi.
+  CHECK((run({folder(kRoot, {L"ViceMenu.asi"})}, {}, mods::release_hosts()).events ==
+         Events{loaded(L"C:\\Larp\\mods\\ViceMenu.asi")}));
+  CHECK((run({folder(kRoot, {L"ViceHook.dll"}), folder(kLocal, {L"ViceMenu.asi"})}, {}, mods::release_hosts()).events ==
+         Events{loaded(L"C:\\Larp\\mods\\ViceHook.dll"),
+                loaded(L"C:\\Users\\me\\AppData\\Local\\larp-neo\\mods\\ViceMenu.asi")}));
+  CHECK((run({folder(kRoot, {L"ViceMenu.asi", L"Another.dll"})}, {}, mods::release_hosts()).events ==
+         Events{loaded(L"C:\\Larp\\mods\\Another.dll"), loaded(L"C:\\Larp\\mods\\ViceMenu.asi")}));
 }
 
 // The release's own `load_folders` (cut out of its mods.rs, the host list replaced by `host.dll`) over 400

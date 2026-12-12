@@ -5,7 +5,6 @@
 //   `%LOCALAPPDATA%\larp-neo\mods` (deduplicated by file name). `LARP_NO_MODS=1` disables it.
 //   In a folder that holds a plugin host the release knows (`hosts`), the `.asi` files are left to the
 //   host, which loads them itself, once it has loaded; if it fails to load, they are loaded as without it.
-//   The release's AMD line has no such hosts: its list is empty.
 // - `LARP_MFG_UNLOCKER=1` (or `true`/`on`) or `LARP_MFG_UNLOCKER_DLL=<path>`: the layer's built-in MFG
 //   unlocker, and an external MFG Unlocker DLL (`winmm.dll` or `MFGUnlocker.dll`) loaded before the D3D12
 //   device or Streamline starts when one is there (Streamline picked with it, `fg_choice`).
@@ -69,7 +68,8 @@ void load_folders(std::vector<std::vector<std::wstring>> folders, std::span<cons
                   const Load& load, const Tell& event);
 
 // The plugin hosts of the Rust source this program is built with (cmake/Mods.cmake reads them from its
-// mods.rs): the release's, none for the AMD line. Defined in mods_hosts.cpp, in `larp` only.
+// mods.rs), the released list's where it has none (the AMD line, the C++ GPU layer). Defined in
+// mods_hosts.cpp, in `larp` and its unit tests.
 [[nodiscard]] std::span<const std::string_view> release_hosts() noexcept;
 
 // Whether a value of LARP_NO_MODS turns the loader off.
