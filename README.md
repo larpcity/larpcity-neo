@@ -44,7 +44,7 @@ The Rust code is the source of the regular LarpCity at commit [`06c7b857`](https
 | Tool commands | `zip-logs`, `nv-profile` and `inspect`; not yet `translate`, `census`, `lib-exports`, `shader-info` | yes |
 | F10 settings menu in the game | the classic panel, English only; its Controls tab does not write `controls.ini` yet | yes |
 | Mods loader, trainer | the mods loader; no trainer yet | yes |
-| Languages | English | many |
+| Languages | English runtime; English and Simplified Chinese launcher | many |
 | Controllers | XInput; PlayStation pads through SDL3 (no trigger rumble, adaptive triggers or light bar) | XInput, native DualSense |
 
 Because the GPU and shader code is the released one, the picture is meant to be the same as v1.2.6-rc.2 (the AMD build: as `v1.2.4-amd`), with the fixes Neo carries from later larp (`patches/rust`, such as v1.3.0's fix of the bumper flicker with DLSS frame generation). Everything around it is new code.
@@ -56,6 +56,13 @@ Download a zip from this repository's [Releases](https://github.com/larpcity/lar
 1. Extract into a new folder, never over a `Larp` folder. You get `LarpNeo\`.
 2. Run `copy-from-larp.cmd` to **copy** your game folder setting, saves and settings (and the shader cache, in a test that can reuse it) from a regular `Larp` folder (which is only read), or `configure.cmd` for a clean start.
 3. Run `series-x.cmd` or `series-s.cmd`.
+
+The optional `LarpNeo.exe` launcher follows the Windows UI language: Simplified Chinese on
+`zh-CN`/`zh-SG` systems, English otherwise. Override it with
+`LarpNeo.exe --launcher-language zh-CN` or `LarpNeo.exe --launcher-language en`
+(`auto` restores automatic selection). This only changes the launcher's presentation;
+it does not change the game's language, the F9/F10 panels, or `settings.ini`.
+Upstream release notes and raw diagnostic output remain in their original language.
 
 **Going back:** delete the `LarpNeo` folder. Nothing else was installed and your `Larp` folder was never touched.
 
