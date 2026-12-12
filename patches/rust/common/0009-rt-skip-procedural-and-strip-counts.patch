@@ -1,0 +1,2017 @@
+Neo patch: set RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES and strip rt_counts atomics in RT replacement shaders
+
+Purpose: All bottom-level acceleration structures built by larp-gpu::rt contain triangle geometry only
+  (no procedural AABBs), matching crates/larp-shader/src/emit/rayquery.rs. Adding
+  RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES across all 253 missing RayQuery/TraceRayInline sites in 48
+  shaders/replace/*.hlsl files enables the GPU hardware triangle-only traversal fast path, and removing
+  the diagnostic rt_counts.InterlockedAdd wave atomics in 6 RT shaders avoids PCIe-RAM atomic traffic.
+Roadmap: none (found via in-world LARP_CARD_TIMES=1 GPU profiling on RTX 4070 SUPER)
+Switch: none (always on; triangle-only BLASes are an invariant of larp-gpu::rt)
+Quality: none (identical triangle hit results; rt_counts is diagnostic-only).
+Cache: PARTIAL (recompiles only the 48 modified replacement shaders; unmodified game shaders keep cache).
+Measured: In-world RTX 4070 SUPER (4K output, ~5880-6230 draws/frame, 99% GPU busy):
+  LARP_CARD_TIMES=0: baseline 24.4-24.5 fps (40.9-41.0 ms/frame, median 41.0 ms, 1% low 19.9 fps) ->
+  RT patch (Preset M) 25.9 fps (38.6 ms/frame, median 38.9 ms, 1% low 21.7 fps, +5.7-7.0% FPS / -2.3 ms);
+  RT patch + LARP_DLSS_PRESET=E 27.2-27.4 fps (36.6-36.8 ms/frame, median 36.4 ms, +11.8-12.3% FPS / -4.4 ms).
+  LARP_CARD_TIMES=1: compute 6d7fe7745ab9c6d8 dropped from 2.093 ms/frame to <0.18 ms/frame;
+  with LARP_DLSS_PRESET=E DLSS upscaling dropped from 3.461-3.561 ms to 1.187 ms (-2.37 ms/frame).
+Applies-to: release 06c7b857 and amd 15c6efcd.
+Moves-to-C++: when shaders/replace/ moves or updates upstream.
+diff --git a/shaders/replace/02737aba304c298a.compute.hlsl b/shaders/replace/02737aba304c298a.compute.hlsl
+index a2c55f2..62e6b7d 100644
+--- a/shaders/replace/02737aba304c298a.compute.hlsl
++++ b/shaders/replace/02737aba304c298a.compute.hlsl
+@@ -349,3 +349,3 @@ void comp_main()
+                 RayDesc site1_ray = {site1_origin, _687, site1_direction, site1_tmax};
+-                RayQuery<RAY_FLAG_CULL_NON_OPAQUE> site1_q;
++                RayQuery<RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> site1_q;
+                 site1_q.TraceRayInline(scene0, 128u, 213u, site1_ray);
+diff --git a/shaders/replace/0873f80dd84a3c5c.compute.hlsl b/shaders/replace/0873f80dd84a3c5c.compute.hlsl
+index 14c5b9e..dda49f0 100644
+--- a/shaders/replace/0873f80dd84a3c5c.compute.hlsl
++++ b/shaders/replace/0873f80dd84a3c5c.compute.hlsl
+@@ -88,5 +88,5 @@ struct SPIRV_Cross_Input
+ groupshared uint _50[512];
+-static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> _1226;
+-static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _1240;
+-static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _1353;
++static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1226;
++static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1240;
++static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1353;
+ 
+diff --git a/shaders/replace/08e50a381bf0a55d.compute.hlsl b/shaders/replace/08e50a381bf0a55d.compute.hlsl
+index 89fd798..13157f0 100644
+--- a/shaders/replace/08e50a381bf0a55d.compute.hlsl
++++ b/shaders/replace/08e50a381bf0a55d.compute.hlsl
+@@ -133,3 +133,5 @@ void rt_count(uint i, bool lanes)
+         uint was;
++#ifdef LARP_RT_DIAG_COUNTS
+         rt_counts.InterlockedAdd(RT_COUNTS_AT + 4u * i, n, was);
++#endif
+     }
+@@ -780,4 +780,4 @@ void comp_main()
+                                             RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                            RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                            rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _800, rq_ray);
++                                            RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                            rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _800, rq_ray);
+                                             while (rq.Proceed())
+@@ -2486,4 +2486,4 @@ void comp_main()
+                                             RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                            RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                            rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _800, rq_ray);
++                                            RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                            rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _800, rq_ray);
+                                             while (rq.Proceed())
+@@ -5266,4 +5266,4 @@ void comp_main()
+                                                 RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> rq;
+-                                                rq.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE, 255u, rq_ray);
++                                                RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                rq.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 255u, rq_ray);
+                                                 while (rq.Proceed())
+diff --git a/shaders/replace/0f9382de73901605.compute.hlsl b/shaders/replace/0f9382de73901605.compute.hlsl
+index 7950454..909fc03 100644
+--- a/shaders/replace/0f9382de73901605.compute.hlsl
++++ b/shaders/replace/0f9382de73901605.compute.hlsl
+@@ -965,4 +965,4 @@ void comp_main()
+                                 RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
+-                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq1;
+-                                rq1.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 218u, rq_ray);
++                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq1;
++                                rq1.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 218u, rq_ray);
+                                 uint rq1_passes = 0u;
+@@ -1871,4 +1871,4 @@ void comp_main()
+                             RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
+-                            RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> rq2;
+-                            rq2.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE, 255u, rq_ray);
++                            RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq2;
++                            rq2.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 255u, rq_ray);
+                             uint rq2_passes = 0u;
+@@ -2266,4 +2266,4 @@ void comp_main()
+                                 RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
+-                                RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> rq3;
+-                                rq3.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE, 255u, rq_ray);
++                                RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq3;
++                                rq3.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 255u, rq_ray);
+                                 uint rq3_passes = 0u;
+diff --git a/shaders/replace/0fa0a1fcb90a8d21.compute.hlsl b/shaders/replace/0fa0a1fcb90a8d21.compute.hlsl
+index 71819d3..8568154 100644
+--- a/shaders/replace/0fa0a1fcb90a8d21.compute.hlsl
++++ b/shaders/replace/0fa0a1fcb90a8d21.compute.hlsl
+@@ -131,3 +131,5 @@ void rt_count(uint i, bool lanes)
+         uint was;
++#ifdef LARP_RT_DIAG_COUNTS
+         rt_counts.InterlockedAdd(RT_COUNTS_AT + 4u * i, n, was);
++#endif
+     }
+@@ -832,4 +832,4 @@ void comp_main()
+                                         RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                        RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                        rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _973, rq_ray);
++                                        RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                        rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _973, rq_ray);
+                                         while (rq.Proceed())
+@@ -2531,4 +2531,4 @@ void comp_main()
+                                         RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                        RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                        rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _973, rq_ray);
++                                        RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                        rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _973, rq_ray);
+                                         while (rq.Proceed())
+@@ -5304,4 +5304,4 @@ void comp_main()
+                                             RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                            RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> rq;
+-                                            rq.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE, 255u, rq_ray);
++                                            RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                            rq.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 255u, rq_ray);
+                                             while (rq.Proceed())
+diff --git a/shaders/replace/1250dc0656b3c091.compute.hlsl b/shaders/replace/1250dc0656b3c091.compute.hlsl
+index 6c99f6b..da2e84f 100644
+--- a/shaders/replace/1250dc0656b3c091.compute.hlsl
++++ b/shaders/replace/1250dc0656b3c091.compute.hlsl
+@@ -6974,5 +6974,5 @@ void comp_main()
+                                     {
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                         while (rq.Proceed())
+@@ -7310,5 +7310,5 @@ void comp_main()
+                                                     {
+-                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                         while (rq.Proceed())
+@@ -9024,5 +9024,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -9282,5 +9282,5 @@ void comp_main()
+                                                             {
+-                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                 while (rq.Proceed())
+@@ -12394,5 +12394,5 @@ void comp_main()
+                                                 {
+-                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                     while (rq.Proceed())
+@@ -12748,5 +12748,5 @@ void comp_main()
+                                                                 {
+-                                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                     while (rq.Proceed())
+@@ -14644,5 +14644,5 @@ void comp_main()
+                                                         {
+-                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                             while (rq.Proceed())
+@@ -14906,5 +14906,5 @@ void comp_main()
+                                                                         {
+-                                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                             while (rq.Proceed())
+@@ -18696,5 +18696,5 @@ void comp_main()
+                                     {
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                         while (rq.Proceed())
+@@ -19046,5 +19046,5 @@ void comp_main()
+                                                     {
+-                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                         while (rq.Proceed())
+@@ -20809,5 +20809,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -21072,5 +21072,5 @@ void comp_main()
+                                                             {
+-                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                 while (rq.Proceed())
+@@ -24165,5 +24165,5 @@ void comp_main()
+                                                 {
+-                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                     while (rq.Proceed())
+@@ -24516,5 +24516,5 @@ void comp_main()
+                                                                 {
+-                                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                     while (rq.Proceed())
+@@ -26372,5 +26372,5 @@ void comp_main()
+                                                         {
+-                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                             while (rq.Proceed())
+@@ -26624,5 +26624,5 @@ void comp_main()
+                                                                         {
+-                                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                             while (rq.Proceed())
+@@ -30184,5 +30184,5 @@ void comp_main()
+                                 {
+-                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                     while (rq.Proceed())
+@@ -30489,5 +30489,5 @@ void comp_main()
+                                                 {
+-                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                     while (rq.Proceed())
+@@ -32131,5 +32131,5 @@ void comp_main()
+                                         {
+-                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                             while (rq.Proceed())
+@@ -32371,5 +32371,5 @@ void comp_main()
+                                                         {
+-                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                             while (rq.Proceed())
+@@ -35309,5 +35309,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -35650,5 +35650,5 @@ void comp_main()
+                                                             {
+-                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                 while (rq.Proceed())
+@@ -37447,5 +37447,5 @@ void comp_main()
+                                                     {
+-                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                         while (rq.Proceed())
+@@ -37673,5 +37673,5 @@ void comp_main()
+                                                                     {
+-                                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                         while (rq.Proceed())
+diff --git a/shaders/replace/17829ac71aab4e8d.compute.hlsl b/shaders/replace/17829ac71aab4e8d.compute.hlsl
+index 3e5b002..0887f84 100644
+--- a/shaders/replace/17829ac71aab4e8d.compute.hlsl
++++ b/shaders/replace/17829ac71aab4e8d.compute.hlsl
+@@ -475,5 +475,5 @@ void comp_main()
+                             uint rq1_count = 0u;
+-                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq1;
++                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq1;
+                             RayDesc rq1_ray = { rq1_origin, _1082, rq1_direction, _1167 };
+-                            rq1.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq1_ray);
++                            rq1.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xA0u, rq1_ray);
+                             while (rq1.Proceed())
+@@ -688,5 +688,5 @@ void comp_main()
+                                     uint rq2_count = 0u;
+-                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq2;
++                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq2;
+                                     RayDesc rq2_ray = { rq2_origin, _1153, rq2_direction, _4636 };
+-                                    rq2.TraceRayInline(scene1, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq2_ray);
++                                    rq2.TraceRayInline(scene1, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xA0u, rq2_ray);
+                                     while (rq2.Proceed())
+diff --git a/shaders/replace/306e8053bb5c7b83.compute.hlsl b/shaders/replace/306e8053bb5c7b83.compute.hlsl
+index c783edc..76638fc 100644
+--- a/shaders/replace/306e8053bb5c7b83.compute.hlsl
++++ b/shaders/replace/306e8053bb5c7b83.compute.hlsl
+@@ -105,7 +105,7 @@ RaytracingAccelerationStructure scene2 : register(t250, space1);
+ // The queries of sites 1 to 5.
+-static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _q1;
+-static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _q2;
+-static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _q3;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _q4;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _q5;
++static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _q1;
++static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _q2;
++static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _q3;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _q4;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _q5;
+ 
+@@ -790,3 +790,3 @@ void comp_main()
+                                             // site 1
+-                                            _q1.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 218u, _q1_ray);
++                                            _q1.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 218u, _q1_ray);
+                                         }
+@@ -1468,3 +1468,3 @@ void comp_main()
+                                                 // site 2
+-                                                _q2.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 218u, _q2_ray);
++                                                _q2.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 218u, _q2_ray);
+                                             }
+@@ -1756,3 +1756,3 @@ void comp_main()
+                                                             // site 3
+-                                                            _q3.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 218u, _q3_ray);
++                                                            _q3.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 218u, _q3_ray);
+                                                         }
+@@ -2430,3 +2430,3 @@ void comp_main()
+                                         // site 4
+-                                        _q4.TraceRayInline(scene2, RAY_FLAG_FORCE_NON_OPAQUE, 255u, _q4_ray);
++                                        _q4.TraceRayInline(scene2, RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 255u, _q4_ray);
+                                     }
+@@ -2623,3 +2623,3 @@ void comp_main()
+                                             // site 5
+-                                            _q5.TraceRayInline(scene2, RAY_FLAG_FORCE_NON_OPAQUE, 255u, _q5_ray);
++                                            _q5.TraceRayInline(scene2, RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 255u, _q5_ray);
+                                         }
+diff --git a/shaders/replace/32ed072b9f845048.compute.hlsl b/shaders/replace/32ed072b9f845048.compute.hlsl
+index c773597..4fbf2a2 100644
+--- a/shaders/replace/32ed072b9f845048.compute.hlsl
++++ b/shaders/replace/32ed072b9f845048.compute.hlsl
+@@ -61,3 +61,3 @@ struct SPIRV_Cross_Input
+ 
+-static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _241;
++static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _241;
+ 
+diff --git a/shaders/replace/3592426e3e9142d8.compute.hlsl b/shaders/replace/3592426e3e9142d8.compute.hlsl
+index b7dc69e..f0b9853 100644
+--- a/shaders/replace/3592426e3e9142d8.compute.hlsl
++++ b/shaders/replace/3592426e3e9142d8.compute.hlsl
+@@ -236,10 +236,10 @@ struct SPIRV_Cross_Input
+ groupshared uint _67[512];
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1133;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1274;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1919;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _2350;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _2986;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _3510;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _3647;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _6502;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1133;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1274;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1919;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _2350;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _2986;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _3510;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _3647;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _6502;
+ 
+diff --git a/shaders/replace/36f04a4ed0ad1d9b.compute.hlsl b/shaders/replace/36f04a4ed0ad1d9b.compute.hlsl
+index 26f7fa3..05b12d3 100644
+--- a/shaders/replace/36f04a4ed0ad1d9b.compute.hlsl
++++ b/shaders/replace/36f04a4ed0ad1d9b.compute.hlsl
+@@ -187,6 +187,6 @@ struct SPIRV_Cross_Input
+ groupshared uint _66[512];
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _770;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1237;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1372;
+-static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _3034;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _770;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1237;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1372;
++static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _3034;
+ 
+diff --git a/shaders/replace/381ef16494cc782d.compute.hlsl b/shaders/replace/381ef16494cc782d.compute.hlsl
+index c35df62..ba83f60 100644
+--- a/shaders/replace/381ef16494cc782d.compute.hlsl
++++ b/shaders/replace/381ef16494cc782d.compute.hlsl
+@@ -175,3 +175,5 @@ void rt_count(uint i, bool lanes)
+         uint was;
++#ifdef LARP_RT_DIAG_COUNTS
+         rt_counts.InterlockedAdd(RT_COUNTS_AT + 4u * i, n, was);
++#endif
+     }
+@@ -1005,4 +1005,4 @@ void comp_main()
+                                                 RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _975, rq_ray);
++                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _975, rq_ray);
+                                                 while (rq.Proceed())
+@@ -2862,4 +2862,4 @@ void comp_main()
+                                                     RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                    RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                                    rq.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _975, rq_ray);
++                                                    RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                    rq.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _975, rq_ray);
+                                                     while (rq.Proceed())
+@@ -3765,4 +3765,4 @@ void comp_main()
+                                                                 RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                                                rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _975, rq_ray);
++                                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                                rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _975, rq_ray);
+                                                                 while (rq.Proceed())
+@@ -5602,4 +5602,4 @@ void comp_main()
+                                                 RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _975, rq_ray);
++                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _975, rq_ray);
+                                                 while (rq.Proceed())
+@@ -7380,4 +7380,4 @@ void comp_main()
+                                                     RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                    RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                                    rq.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _975, rq_ray);
++                                                    RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                    rq.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _975, rq_ray);
+                                                     while (rq.Proceed())
+@@ -8209,4 +8209,4 @@ void comp_main()
+                                                                 RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                                                rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _975, rq_ray);
++                                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                                rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _975, rq_ray);
+                                                                 while (rq.Proceed())
+@@ -11092,4 +11092,4 @@ void comp_main()
+                                                     RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                    RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> rq;
+-                                                    rq.TraceRayInline(scene2, RAY_FLAG_FORCE_NON_OPAQUE, 255u, rq_ray);
++                                                    RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                    rq.TraceRayInline(scene2, RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 255u, rq_ray);
+                                                     while (rq.Proceed())
+diff --git a/shaders/replace/3adb6fc86da11a5b.compute.hlsl b/shaders/replace/3adb6fc86da11a5b.compute.hlsl
+index 3406628..da4d2eb 100644
+--- a/shaders/replace/3adb6fc86da11a5b.compute.hlsl
++++ b/shaders/replace/3adb6fc86da11a5b.compute.hlsl
+@@ -88,5 +88,5 @@ RaytracingAccelerationStructure scene1 : register(t249, space1);
+ // The queries of sites 1, 2 and 3.
+-static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _q1;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _q2;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _q3;
++static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _q1;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _q2;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _q3;
+ 
+@@ -745,3 +745,3 @@ void comp_main()
+                                         // site 1
+-                                        _q1.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 218u, _q1_ray);
++                                        _q1.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 218u, _q1_ray);
+                                     }
+@@ -1299,3 +1299,3 @@ void comp_main()
+                                     // site 2
+-                                    _q2.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE, 255u, _q2_ray);
++                                    _q2.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 255u, _q2_ray);
+                                 }
+@@ -1491,3 +1491,3 @@ void comp_main()
+                                         // site 3
+-                                        _q3.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE, 255u, _q3_ray);
++                                        _q3.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 255u, _q3_ray);
+                                     }
+diff --git a/shaders/replace/3d121c93c7f9a057.compute.hlsl b/shaders/replace/3d121c93c7f9a057.compute.hlsl
+index 8524cf4..39d5542 100644
+--- a/shaders/replace/3d121c93c7f9a057.compute.hlsl
++++ b/shaders/replace/3d121c93c7f9a057.compute.hlsl
+@@ -32,3 +32,3 @@
+ // # Query sites: 3d121c93c7f9a057 (GatherAlphaVBuffer) [V unless marked]
+-// Offsets are the console program's. Branch targets are offset + 4 + 4 · simm16. Wave32, 64-bit form,
++// Offsets are the console program's. Branch targets are offset + 4 + 4 ?? simm16. Wave32, 64-bit form,
+ // two node tests, two sites. 36f04a4ed0ad1d9b's sites 2 and 4, both
+@@ -125,4 +125,4 @@ struct SPIRV_Cross_Input
+ groupshared uint _65[512];
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _736;
+-static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _2265;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _736;
++static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _2265;
+ 
+diff --git a/shaders/replace/41d9434155880e8a.compute.hlsl b/shaders/replace/41d9434155880e8a.compute.hlsl
+index a3265ee..6d217de 100644
+--- a/shaders/replace/41d9434155880e8a.compute.hlsl
++++ b/shaders/replace/41d9434155880e8a.compute.hlsl
+@@ -196,3 +196,5 @@ void rt_count(uint i, bool lanes)
+         uint was;
++#ifdef LARP_RT_DIAG_COUNTS
+         rt_counts.InterlockedAdd(RT_COUNTS_AT + 4u * i, n, was);
++#endif
+     }
+@@ -1257,4 +1257,4 @@ void comp_main()
+                                             RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                            RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                            rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _800, rq_ray);
++                                            RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                            rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _800, rq_ray);
+                                             while (rq.Proceed())
+@@ -4067,4 +4067,4 @@ void comp_main()
+                                             RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                            RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                            rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _800, rq_ray);
++                                            RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                            rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _800, rq_ray);
+                                             while (rq.Proceed())
+@@ -7784,4 +7784,4 @@ void comp_main()
+                                                 RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> rq;
+-                                                rq.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE, 255u, rq_ray);
++                                                RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                rq.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 255u, rq_ray);
+                                                 while (rq.Proceed())
+diff --git a/shaders/replace/43ce3255529b200a.compute.hlsl b/shaders/replace/43ce3255529b200a.compute.hlsl
+index 7efa30a..e02db17 100644
+--- a/shaders/replace/43ce3255529b200a.compute.hlsl
++++ b/shaders/replace/43ce3255529b200a.compute.hlsl
+@@ -3915,5 +3915,5 @@ void comp_main()
+                             {
+-                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                 while (rq.Proceed())
+@@ -4171,5 +4171,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -7244,5 +7244,5 @@ void comp_main()
+                                     {
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                         while (rq.Proceed())
+@@ -7474,5 +7474,5 @@ void comp_main()
+                                                     {
+-                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                         while (rq.Proceed())
+@@ -10899,5 +10899,5 @@ void comp_main()
+                             {
+-                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                 while (rq.Proceed())
+@@ -11146,5 +11146,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -14148,5 +14148,5 @@ void comp_main()
+                                     {
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                         while (rq.Proceed())
+@@ -14357,5 +14357,5 @@ void comp_main()
+                                                     {
+-                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                         while (rq.Proceed())
+diff --git a/shaders/replace/47c46db387f30d7e.compute.hlsl b/shaders/replace/47c46db387f30d7e.compute.hlsl
+index e1e50d5..6ae6e54 100644
+--- a/shaders/replace/47c46db387f30d7e.compute.hlsl
++++ b/shaders/replace/47c46db387f30d7e.compute.hlsl
+@@ -572,3 +572,3 @@ void comp_main()
+                                     RayDesc site1_ray = {site1_origin, 0.0f, site1_direction, site1_tmax};
+-                                    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> site1_q;
++                                    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> site1_q;
+                                     site1_q.TraceRayInline(scene0, 17u, 192u, site1_ray);
+diff --git a/shaders/replace/4e816e1ef600ddcf.compute.hlsl b/shaders/replace/4e816e1ef600ddcf.compute.hlsl
+index 00c0c6d..0a12ca2 100644
+--- a/shaders/replace/4e816e1ef600ddcf.compute.hlsl
++++ b/shaders/replace/4e816e1ef600ddcf.compute.hlsl
+@@ -76,3 +76,3 @@ Texture2D<float4> heap_Texture2D_float4(uint i) { Texture2D<float4> r = Resource
+ RaytracingAccelerationStructure _scene0 : register(t248, space1);
+-static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _q1;
++static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _q1;
+ 
+diff --git a/shaders/replace/51ada146938b49a2.compute.hlsl b/shaders/replace/51ada146938b49a2.compute.hlsl
+index a782d78..167cd9c 100644
+--- a/shaders/replace/51ada146938b49a2.compute.hlsl
++++ b/shaders/replace/51ada146938b49a2.compute.hlsl
+@@ -17,3 +17,3 @@
+ // # Query sites: 51ada146938b49a2 (RaytraceShadows_Shared) [V unless marked]
+-// Offsets are the console program's. Branch targets are offset + 4 + 4 · simm16. Wave32, 32-bit node
++// Offsets are the console program's. Branch targets are offset + 4 + 4 ?? simm16. Wave32, 32-bit node
+ // tests (top level walked by the wave, bottom level per lane), three sites, no candidate body. Accepted:
+@@ -23,3 +23,3 @@
+ // Per thread one shadow ray: origin v4-v6, direction v8-v10 = -(CB +0x110) of the constant buffer at table +0 (0x5f8-0x614),
+-// the same in every lane; t max the input SGPR s8 as a float (0x5ec) [I: a root constant]; t min v7 = 0.01 · v7
++// the same in every lane; t max the input SGPR s8 as a float (0x5ec) [I: a root constant]; t min v7 = 0.01 ?? v7
+ // (0x5e4), written by no walk. The lanes with v13 == -1 (v9 < 1.0, 0x5a0) and either v8 == -1 or s9 == 0 run no
+@@ -97,5 +97,5 @@ struct SPIRV_Cross_Input
+ 
+-static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> _1212;
+-static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _1260;
+-static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _1363;
++static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1212;
++static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1260;
++static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1363;
+ 
+diff --git a/shaders/replace/559d9f0184e15fe3.compute.hlsl b/shaders/replace/559d9f0184e15fe3.compute.hlsl
+index fd22652..bbc8f70 100644
+--- a/shaders/replace/559d9f0184e15fe3.compute.hlsl
++++ b/shaders/replace/559d9f0184e15fe3.compute.hlsl
+@@ -90,3 +90,3 @@ void comp_main()
+     // neighbour infinitely far, which the fill's depth test (|1 - d / |n|| <= 0.025) never takes
+-    // for a finite d (an infinite d gives 0 · inf, NaN, which the test passes), so such a pixel
++    // for a finite d (an infinite d gives 0 ?? inf, NaN, which the test passes), so such a pixel
+     // is filled from its neighbours inside the tile only.
+@@ -1826,5 +1826,5 @@ void comp_main()
+                 {
+-                    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
++                    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                     RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
+-                    rq.TraceRayInline(scene, RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xC0u, rq_ray);
++                    rq.TraceRayInline(scene, RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xC0u, rq_ray);
+                     while (rq.Proceed())
+diff --git a/shaders/replace/5f13c9550dc4ab39.compute.hlsl b/shaders/replace/5f13c9550dc4ab39.compute.hlsl
+index feb3c09..ea916fe 100644
+--- a/shaders/replace/5f13c9550dc4ab39.compute.hlsl
++++ b/shaders/replace/5f13c9550dc4ab39.compute.hlsl
+@@ -16,3 +16,3 @@
+ // # Query sites: 5f13c9550dc4ab39 (IrradianceCache_ShadowTrace) [V unless marked]
+-// Offsets are the console program's. Branch targets are offset + 4 + 4 · simm16. Wave32, 64-bit form,
++// Offsets are the console program's. Branch targets are offset + 4 + 4 ?? simm16. Wave32, 64-bit form,
+ // one node test (0x618), one site, no body. f607780aa8e502d0's near site without the far one; the code before the walk
+@@ -28,3 +28,3 @@
+ // ## Prologue
+-// - Lanes: group · 32 + lane < count buffer [s6] (0x30-0x48). Probe index v0 = the lane's index, or from the index
++// - Lanes: group ?? 32 + lane < count buffer [s6] (0x30-0x48). Probe index v0 = the lane's index, or from the index
+ //   buffer (0x84-0x110), then from the probe list's word bits 0-27, cascade bits 29-31 (0x114-0x138).
+@@ -53,3 +53,3 @@
+ // ## After X
+-// v2..v5 = 0.5 where v10 == 0, else 0 (0xadc-0xaf0); stored to slot 1 +0xc0 at probe + row · v1 (0xb04). Nothing else
++// v2..v5 = 0.5 where v10 == 0, else 0 (0xadc-0xaf0); stored to slot 1 +0xc0 at probe + row ?? v1 (0xb04). Nothing else
+ // of W is read.
+@@ -84,3 +84,3 @@ struct SPIRV_Cross_Input
+ groupshared uint _41[512];
+-static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> _531;
++static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _531;
+ 
+diff --git a/shaders/replace/645f920002a6a43f.compute.hlsl b/shaders/replace/645f920002a6a43f.compute.hlsl
+index 1d7906d..eabf243 100644
+--- a/shaders/replace/645f920002a6a43f.compute.hlsl
++++ b/shaders/replace/645f920002a6a43f.compute.hlsl
+@@ -577,3 +577,3 @@ void comp_main()
+                                     RayDesc site1_ray = {site1_origin, 0.0f, site1_direction, site1_tmax};
+-                                    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> site1_q;
++                                    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> site1_q;
+                                     site1_q.TraceRayInline(scene0, 17u, 192u, site1_ray);
+diff --git a/shaders/replace/693d1d787d4a22eb.compute.hlsl b/shaders/replace/693d1d787d4a22eb.compute.hlsl
+index 58ea60e..8e50f59 100644
+--- a/shaders/replace/693d1d787d4a22eb.compute.hlsl
++++ b/shaders/replace/693d1d787d4a22eb.compute.hlsl
+@@ -4290,5 +4290,5 @@ void comp_main()
+                                     {
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                         while (rq.Proceed())
+@@ -4621,5 +4621,5 @@ void comp_main()
+                                                     {
+-                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                         while (rq.Proceed())
+@@ -6330,5 +6330,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -6588,5 +6588,5 @@ void comp_main()
+                                                             {
+-                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                 while (rq.Proceed())
+@@ -11428,5 +11428,5 @@ void comp_main()
+                                     {
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                         while (rq.Proceed())
+@@ -11748,5 +11748,5 @@ void comp_main()
+                                                     {
+-                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                         while (rq.Proceed())
+@@ -13414,5 +13414,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -13661,5 +13661,5 @@ void comp_main()
+                                                             {
+-                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                 while (rq.Proceed())
+@@ -18333,5 +18333,5 @@ void comp_main()
+                                 {
+-                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                     while (rq.Proceed())
+@@ -18643,5 +18643,5 @@ void comp_main()
+                                                 {
+-                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                     while (rq.Proceed())
+@@ -20277,5 +20277,5 @@ void comp_main()
+                                         {
+-                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                             while (rq.Proceed())
+@@ -20503,5 +20503,5 @@ void comp_main()
+                                                         {
+-                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                             while (rq.Proceed())
+diff --git a/shaders/replace/6d7fe7745ab9c6d8.compute.hlsl b/shaders/replace/6d7fe7745ab9c6d8.compute.hlsl
+index c558020..9503ad0 100644
+--- a/shaders/replace/6d7fe7745ab9c6d8.compute.hlsl
++++ b/shaders/replace/6d7fe7745ab9c6d8.compute.hlsl
+@@ -174,3 +174,5 @@ void rt_count(uint i, bool lanes)
+         uint was;
++#ifdef LARP_RT_DIAG_COUNTS
+         rt_counts.InterlockedAdd(RT_COUNTS_AT + 4u * i, n, was);
++#endif
+     }
+@@ -1046,4 +1046,4 @@ void comp_main()
+                                                 RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _742, rq_ray);
++                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _742, rq_ray);
+                                                 while (rq.Proceed())
+@@ -2941,4 +2941,4 @@ void comp_main()
+                                                     RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                    RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                                    rq.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _742, rq_ray);
++                                                    RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                    rq.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _742, rq_ray);
+                                                     while (rq.Proceed())
+@@ -3805,4 +3805,4 @@ void comp_main()
+                                                                 RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                                                rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _742, rq_ray);
++                                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                                rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _742, rq_ray);
+                                                                 while (rq.Proceed())
+@@ -5742,4 +5742,4 @@ void comp_main()
+                                                 RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _742, rq_ray);
++                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _742, rq_ray);
+                                                 while (rq.Proceed())
+@@ -7601,4 +7601,4 @@ void comp_main()
+                                                     RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                    RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                                    rq.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _742, rq_ray);
++                                                    RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                    rq.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _742, rq_ray);
+                                                     while (rq.Proceed())
+@@ -8396,4 +8396,4 @@ void comp_main()
+                                                                 RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                                                rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _742, rq_ray);
++                                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                                rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _742, rq_ray);
+                                                                 while (rq.Proceed())
+@@ -11276,4 +11276,4 @@ void comp_main()
+                                                     RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                    RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> rq;
+-                                                    rq.TraceRayInline(scene2, RAY_FLAG_FORCE_NON_OPAQUE, 255u, rq_ray);
++                                                    RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                    rq.TraceRayInline(scene2, RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 255u, rq_ray);
+                                                     while (rq.Proceed())
+diff --git a/shaders/replace/7ec122fc9eedf367.compute.hlsl b/shaders/replace/7ec122fc9eedf367.compute.hlsl
+index 7c2bd85..877fc5c 100644
+--- a/shaders/replace/7ec122fc9eedf367.compute.hlsl
++++ b/shaders/replace/7ec122fc9eedf367.compute.hlsl
+@@ -4363,5 +4363,5 @@ void comp_main()
+                                     {
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                         while (rq.Proceed())
+@@ -4706,5 +4706,5 @@ void comp_main()
+                                                     {
+-                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                         while (rq.Proceed())
+@@ -6472,5 +6472,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -6730,5 +6730,5 @@ void comp_main()
+                                                             {
+-                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                 while (rq.Proceed())
+@@ -13330,5 +13330,5 @@ void comp_main()
+                                     {
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                         while (rq.Proceed())
+@@ -13653,5 +13653,5 @@ void comp_main()
+                                                     {
+-                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                         while (rq.Proceed())
+@@ -15319,5 +15319,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -15566,5 +15566,5 @@ void comp_main()
+                                                             {
+-                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                 while (rq.Proceed())
+@@ -21981,5 +21981,5 @@ void comp_main()
+                                 {
+-                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                     while (rq.Proceed())
+@@ -22296,5 +22296,5 @@ void comp_main()
+                                                 {
+-                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                     while (rq.Proceed())
+@@ -23930,5 +23930,5 @@ void comp_main()
+                                         {
+-                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                             while (rq.Proceed())
+@@ -24161,5 +24161,5 @@ void comp_main()
+                                                         {
+-                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                             while (rq.Proceed())
+diff --git a/shaders/replace/8e5d070d8d4793ea.compute.hlsl b/shaders/replace/8e5d070d8d4793ea.compute.hlsl
+index 9336722..6418c84 100644
+--- a/shaders/replace/8e5d070d8d4793ea.compute.hlsl
++++ b/shaders/replace/8e5d070d8d4793ea.compute.hlsl
+@@ -181,3 +181,5 @@ void rt_count(uint i, bool lanes)
+         uint was;
++#ifdef LARP_RT_DIAG_COUNTS
+         rt_counts.InterlockedAdd(RT_COUNTS_AT + 4u * i, n, was);
++#endif
+     }
+@@ -956,4 +956,4 @@ void comp_main()
+                                                     RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                    RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                                    rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _802, rq_ray);
++                                                    RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                    rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _802, rq_ray);
+                                                     while (rq.Proceed())
+@@ -2797,4 +2797,4 @@ void comp_main()
+                                                         RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                        RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                                        rq.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _802, rq_ray);
++                                                        RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                        rq.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _802, rq_ray);
+                                                         while (rq.Proceed())
+@@ -3700,4 +3700,4 @@ void comp_main()
+                                                                     RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                                    RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                                                    rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _802, rq_ray);
++                                                                    RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                                    rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _802, rq_ray);
+                                                                     while (rq.Proceed())
+@@ -5537,4 +5537,4 @@ void comp_main()
+                                                     RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                    RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                                    rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _802, rq_ray);
++                                                    RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                    rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _802, rq_ray);
+                                                     while (rq.Proceed())
+@@ -7295,4 +7295,4 @@ void comp_main()
+                                                         RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                        RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                                        rq.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _802, rq_ray);
++                                                        RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                        rq.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _802, rq_ray);
+                                                         while (rq.Proceed())
+@@ -8124,4 +8124,4 @@ void comp_main()
+                                                                     RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                                    RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
+-                                                                    rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, _802, rq_ray);
++                                                                    RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                                    rq.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _802, rq_ray);
+                                                                     while (rq.Proceed())
+@@ -11018,4 +11018,4 @@ void comp_main()
+                                                         RayDesc rq_ray = { rq_o, 0.0f, rq_d, rq_tmax };
+-                                                        RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> rq;
+-                                                        rq.TraceRayInline(scene2, RAY_FLAG_FORCE_NON_OPAQUE, 255u, rq_ray);
++                                                        RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                                        rq.TraceRayInline(scene2, RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 255u, rq_ray);
+                                                         while (rq.Proceed())
+diff --git a/shaders/replace/9ac4b1d124bf5473.compute.hlsl b/shaders/replace/9ac4b1d124bf5473.compute.hlsl
+index 83eaac8..0399871 100644
+--- a/shaders/replace/9ac4b1d124bf5473.compute.hlsl
++++ b/shaders/replace/9ac4b1d124bf5473.compute.hlsl
+@@ -86,3 +86,3 @@
+ // # Query sites: 9ac4b1d124bf5473 (ScreenProbes_TraceRays_RayBinning_BVH_Mixed_ShaderBinning) [V unless marked]
+-// Offsets are the console program's. Branch targets are offset + 4 + 4 · simm16. Wave32, 64-bit form,
++// Offsets are the console program's. Branch targets are offset + 4 + 4 ?? simm16. Wave32, 64-bit form,
+ // 3 node tests, 3 sites, each with a candidate body: site 1 record-driven, sites 2-3 face-driven. f22a76fcb967ee59
+@@ -117,3 +117,3 @@
+ // | t max; origin; direction | v27; v36 v38 v45; v26 v35 v39 | v26; v33 v35 v42; v32 v34 v37 | v28; v35 v37 v44; v34 v36 v39 |
+-// | Set before E | v27 (0x860); P + 1e-4 · dir (0x7bc-0x7d8, 0x854-0x8a0); dir v7-v9 (0x86c-0x884) | 10000.0 (0x17a0); P (0x17d8-0x17e0); dir (0x17cc-0x17d4) | 10000.0 (0x2188); P (0x21c0-0x21c8); dir (0x21b4-0x21bc) |
++// | Set before E | v27 (0x860); P + 1e-4 ?? dir (0x7bc-0x7d8, 0x854-0x8a0); dir v7-v9 (0x86c-0x884) | 10000.0 (0x17a0); P (0x17d8-0x17e0); dir (0x17cc-0x17d4) | 10000.0 (0x2188); P (0x21c0-0x21c8); dir (0x21b4-0x21bc) |
+ // | Triangle test: t < 0, culled, t >= t max reject | 0xf04, 0xef4, 0xf14 | 0x1e34, 0x1e24, 0x1e44 | 0x27ac, 0x27a0, 0x27bc |
+@@ -236,5 +236,5 @@ struct SPIRV_Cross_Input
+ groupshared uint _47[512];
+-static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _1116;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1416;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1606;
++static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1116;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1416;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1606;
+ 
+diff --git a/shaders/replace/9ad3577822ed8af2.compute.hlsl b/shaders/replace/9ad3577822ed8af2.compute.hlsl
+index d80fbcd..7461f7a 100644
+--- a/shaders/replace/9ad3577822ed8af2.compute.hlsl
++++ b/shaders/replace/9ad3577822ed8af2.compute.hlsl
+@@ -2821,5 +2821,5 @@ void comp_main()
+                             {
+-                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                 while (rq.Proceed())
+@@ -3059,5 +3059,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -7571,5 +7571,5 @@ void comp_main()
+                             {
+-                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                 while (rq.Proceed())
+@@ -7797,5 +7797,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+diff --git a/shaders/replace/a1b20bc47e3c9597.compute.hlsl b/shaders/replace/a1b20bc47e3c9597.compute.hlsl
+index 3630d13..5a09814 100644
+--- a/shaders/replace/a1b20bc47e3c9597.compute.hlsl
++++ b/shaders/replace/a1b20bc47e3c9597.compute.hlsl
+@@ -149,3 +149,3 @@ bool candidate_commits(float _3595, uint _3656, uint _3759, uint _3838, float3 r
+     {
+-        // The alpha test at the world hit position origin + t · direction.
++        // The alpha test at the world hit position origin + t ?? direction.
+         precise float _3800 = _927 * _3595;
+@@ -633,5 +633,5 @@ void comp_main()
+                         uint rq_count = 0u;
+-                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
++                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                        rq.TraceRayInline(sceneP, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq_ray);
++                        rq.TraceRayInline(sceneP, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xA0u, rq_ray);
+                         while (rq.Proceed())
+@@ -793,5 +793,5 @@ void comp_main()
+                                 uint rq_count = 0u;
+-                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
++                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                rq.TraceRayInline(sceneQ, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq_ray);
++                                rq.TraceRayInline(sceneQ, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xA0u, rq_ray);
+                                 while (rq.Proceed())
+@@ -1218,5 +1218,5 @@ void comp_main()
+                                         uint rq_count = 0u;
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
++                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                        rq.TraceRayInline(sceneP, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq_ray);
++                                        rq.TraceRayInline(sceneP, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xA0u, rq_ray);
+                                         while (rq.Proceed())
+@@ -1375,5 +1375,5 @@ void comp_main()
+                                                 uint rq_count = 0u;
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(sceneQ, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq_ray);
++                                                rq.TraceRayInline(sceneQ, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xA0u, rq_ray);
+                                                 while (rq.Proceed())
+diff --git a/shaders/replace/a74a0746279f960d.compute.hlsl b/shaders/replace/a74a0746279f960d.compute.hlsl
+index e37390f..9edead3 100644
+--- a/shaders/replace/a74a0746279f960d.compute.hlsl
++++ b/shaders/replace/a74a0746279f960d.compute.hlsl
+@@ -33,3 +33,3 @@
+ // # Query sites: a74a0746279f960d (IrradianceCache_GatherVBuffer) [V unless marked]
+-// Offsets are the console program's. Branch targets are offset + 4 + 4 · simm16. Wave32, 64-bit form,
++// Offsets are the console program's. Branch targets are offset + 4 + 4 ?? simm16. Wave32, 64-bit form,
+ // three node tests, three sites. b58eb3ca6ee46427's sites 1, 4 and 7: the near
+@@ -150,5 +150,5 @@ struct SPIRV_Cross_Input
+ groupshared uint _66[512];
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1010;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1611;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _3611;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1010;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1611;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _3611;
+ 
+diff --git a/shaders/replace/aeb93e0888250bd3.compute.hlsl b/shaders/replace/aeb93e0888250bd3.compute.hlsl
+index 3b72aa1..53f42e6 100644
+--- a/shaders/replace/aeb93e0888250bd3.compute.hlsl
++++ b/shaders/replace/aeb93e0888250bd3.compute.hlsl
+@@ -33,3 +33,3 @@
+ // # Query sites: aeb93e0888250bd3 (Primary_GatherVBuffer) [V unless marked]
+-// Offsets are the console program's. Branch targets are offset + 4 + 4 · simm16. Wave32, 64-bit form,
++// Offsets are the console program's. Branch targets are offset + 4 + 4 ?? simm16. Wave32, 64-bit form,
+ // three node tests, three sites. 3592426e3e9142d8's sites 5, 6 and 7 without the far structure,
+@@ -146,5 +146,5 @@ struct SPIRV_Cross_Input
+ groupshared uint _66[512];
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1085;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1696;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _4389;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1085;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1696;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _4389;
+ 
+diff --git a/shaders/replace/afeea48bbb9913ad.compute.hlsl b/shaders/replace/afeea48bbb9913ad.compute.hlsl
+index 423f186..e0bf43e 100644
+--- a/shaders/replace/afeea48bbb9913ad.compute.hlsl
++++ b/shaders/replace/afeea48bbb9913ad.compute.hlsl
+@@ -508,5 +508,5 @@ void comp_main()
+                         {
+-                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE> rq1;
++                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq1;
+                             RayDesc rq1_ray = { rq1_origin, 0.0f, rq1_direction, 20.0f };
+-                            rq1.TraceRayInline(scene_c, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE, 0x10u, rq1_ray);
++                            rq1.TraceRayInline(scene_c, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0x10u, rq1_ray);
+                             while (rq1.Proceed())
+@@ -670,5 +670,5 @@ void comp_main()
+                                 uint rq2_count = 0u;
+-                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq2;
++                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq2;
+                                 RayDesc rq2_ray = { rq2_origin, _3962, rq2_direction, _4058 };
+-                                rq2.TraceRayInline(scene_p, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq2_ray);
++                                rq2.TraceRayInline(scene_p, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xA0u, rq2_ray);
+                                 while (rq2.Proceed())
+@@ -906,5 +906,5 @@ void comp_main()
+                                         uint rq3_count = 0u;
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq3;
++                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq3;
+                                         RayDesc rq3_ray = { rq3_origin, _4045, rq3_direction, _7492 };
+-                                        rq3.TraceRayInline(scene_q, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq3_ray);
++                                        rq3.TraceRayInline(scene_q, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xA0u, rq3_ray);
+                                         while (rq3.Proceed())
+diff --git a/shaders/replace/b58eb3ca6ee46427.compute.hlsl b/shaders/replace/b58eb3ca6ee46427.compute.hlsl
+index 2f3ba04..7ed93bf 100644
+--- a/shaders/replace/b58eb3ca6ee46427.compute.hlsl
++++ b/shaders/replace/b58eb3ca6ee46427.compute.hlsl
+@@ -224,10 +224,10 @@ struct SPIRV_Cross_Input
+ groupshared uint _67[512];
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1058;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1198;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1845;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _2284;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _2912;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _3431;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _3569;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _5707;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1058;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1198;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1845;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _2284;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _2912;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _3431;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _3569;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _5707;
+ 
+diff --git a/shaders/replace/be1e7049f0bd75d0.compute.hlsl b/shaders/replace/be1e7049f0bd75d0.compute.hlsl
+index fb29857..679655c 100644
+--- a/shaders/replace/be1e7049f0bd75d0.compute.hlsl
++++ b/shaders/replace/be1e7049f0bd75d0.compute.hlsl
+@@ -76,3 +76,3 @@ Texture2D<float4> heap_Texture2D_float4(uint i) { Texture2D<float4> r = Resource
+ RaytracingAccelerationStructure _scene0 : register(t248, space1);
+-static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _q1;
++static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _q1;
+ // The committed hit's fields the code after site 1 reads (set on a hit only; read only then).
+diff --git a/shaders/replace/be59cd593738e557.compute.hlsl b/shaders/replace/be59cd593738e557.compute.hlsl
+index 4a5c15b..90e92e3 100644
+--- a/shaders/replace/be59cd593738e557.compute.hlsl
++++ b/shaders/replace/be59cd593738e557.compute.hlsl
+@@ -34,3 +34,3 @@
+ // # Query sites: be59cd593738e557 (PPR_Raytrace) [V unless marked]
+-// Offsets are the console program's. Branch targets are offset + 4 + 4 · simm16. Wave32, 64-bit form,
++// Offsets are the console program's. Branch targets are offset + 4 + 4 ?? simm16. Wave32, 64-bit form,
+ // three node tests, three sites, each with a candidate body; sites 2 and 3 are a pair. No handled sibling. Per pixel
+@@ -163,5 +163,5 @@ struct SPIRV_Cross_Input
+ groupshared uint _50[512];
+-static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _1538;
+-static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _1868;
+-static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _1956;
++static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1538;
++static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1868;
++static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1956;
+ 
+diff --git a/shaders/replace/c2d3fdeffa839418.compute.hlsl b/shaders/replace/c2d3fdeffa839418.compute.hlsl
+index b504412..3ad9233 100644
+--- a/shaders/replace/c2d3fdeffa839418.compute.hlsl
++++ b/shaders/replace/c2d3fdeffa839418.compute.hlsl
+@@ -3927,5 +3927,5 @@ void comp_main()
+                             {
+-                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                 while (rq.Proceed())
+@@ -4191,5 +4191,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -7259,5 +7259,5 @@ void comp_main()
+                                     {
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                         while (rq.Proceed())
+@@ -7491,5 +7491,5 @@ void comp_main()
+                                                     {
+-                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                         while (rq.Proceed())
+@@ -11457,5 +11457,5 @@ void comp_main()
+                             {
+-                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                 while (rq.Proceed())
+@@ -11689,5 +11689,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -14635,5 +14635,5 @@ void comp_main()
+                                     {
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                         while (rq.Proceed())
+@@ -14846,5 +14846,5 @@ void comp_main()
+                                                     {
+-                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                         while (rq.Proceed())
+diff --git a/shaders/replace/c44697c4f620d86e.compute.hlsl b/shaders/replace/c44697c4f620d86e.compute.hlsl
+index bfcbd91..6faf79e 100644
+--- a/shaders/replace/c44697c4f620d86e.compute.hlsl
++++ b/shaders/replace/c44697c4f620d86e.compute.hlsl
+@@ -73,3 +73,3 @@ Texture2D<float4> heap_Texture2D_float4(uint i) { Texture2D<float4> r = Resource
+ RaytracingAccelerationStructure _scene0 : register(t248, space1);
+-static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _q1;
++static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _q1;
+ // The committed hit's fields the code after site 1 reads (set on a hit only; read only then).
+diff --git a/shaders/replace/ca91c1392fd098a4.compute.hlsl b/shaders/replace/ca91c1392fd098a4.compute.hlsl
+index fda88ab..e33c5ed 100644
+--- a/shaders/replace/ca91c1392fd098a4.compute.hlsl
++++ b/shaders/replace/ca91c1392fd098a4.compute.hlsl
+@@ -994,4 +994,4 @@ void comp_main()
+                                 RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
+-                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq1;
+-                                rq1.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 218u, rq_ray);
++                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq1;
++                                rq1.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 218u, rq_ray);
+                                 uint rq1_passes = 0u;
+@@ -2221,4 +2221,4 @@ void comp_main()
+                                         RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
+-                                        RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq2;
+-                                        rq2.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 218u, rq_ray);
++                                        RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq2;
++                                        rq2.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 218u, rq_ray);
+                                         while (rq2.Proceed())
+@@ -2672,4 +2672,4 @@ void comp_main()
+                                                 RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
+-                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq3;
+-                                                rq3.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 218u, rq_ray);
++                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq3;
++                                                rq3.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 218u, rq_ray);
+                                                 while (rq3.Proceed())
+@@ -3800,4 +3800,4 @@ void comp_main()
+                                 RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
+-                                RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> rq4;
+-                                rq4.TraceRayInline(scene2, RAY_FLAG_FORCE_NON_OPAQUE, 255u, rq_ray);
++                                RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq4;
++                                rq4.TraceRayInline(scene2, RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 255u, rq_ray);
+                                 uint rq4_passes = 0u;
+@@ -4094,4 +4094,4 @@ void comp_main()
+                                     RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
+-                                    RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> rq5;
+-                                    rq5.TraceRayInline(scene2, RAY_FLAG_FORCE_NON_OPAQUE, 255u, rq_ray);
++                                    RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq5;
++                                    rq5.TraceRayInline(scene2, RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 255u, rq_ray);
+                                     uint rq5_passes = 0u;
+diff --git a/shaders/replace/caf96a3229145fa6.compute.hlsl b/shaders/replace/caf96a3229145fa6.compute.hlsl
+index 8aa0547..c95bb21 100644
+--- a/shaders/replace/caf96a3229145fa6.compute.hlsl
++++ b/shaders/replace/caf96a3229145fa6.compute.hlsl
+@@ -3321,4 +3321,4 @@ void comp_main()
+                                     RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
+-                                    RayQuery<RAY_FLAG_NONE> rq;
+-                                    rq.TraceRayInline(scene, RAY_FLAG_NONE, _4196, rq_ray);
++                                    RayQuery<RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
++                                    rq.TraceRayInline(scene, RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, _4196, rq_ray);
+                                     while (rq.Proceed())
+diff --git a/shaders/replace/d50c03da6d935d87.compute.hlsl b/shaders/replace/d50c03da6d935d87.compute.hlsl
+index 234dbe3..a82d400 100644
+--- a/shaders/replace/d50c03da6d935d87.compute.hlsl
++++ b/shaders/replace/d50c03da6d935d87.compute.hlsl
+@@ -2843,5 +2843,5 @@ void comp_main()
+                             {
+-                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                 while (rq.Proceed())
+@@ -3082,5 +3082,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -9304,5 +9304,5 @@ void comp_main()
+                             {
+-                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                 while (rq.Proceed())
+@@ -9535,5 +9535,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+diff --git a/shaders/replace/d5f6125b52723fc9.compute.hlsl b/shaders/replace/d5f6125b52723fc9.compute.hlsl
+index 184602e..e4e2780 100644
+--- a/shaders/replace/d5f6125b52723fc9.compute.hlsl
++++ b/shaders/replace/d5f6125b52723fc9.compute.hlsl
+@@ -993,4 +993,4 @@ void comp_main()
+                                 RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
+-                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq1;
+-                                rq1.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 218u, rq_ray);
++                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq1;
++                                rq1.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 218u, rq_ray);
+                                 uint rq1_passes = 0u;
+@@ -2220,4 +2220,4 @@ void comp_main()
+                                         RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
+-                                        RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq2;
+-                                        rq2.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 218u, rq_ray);
++                                        RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq2;
++                                        rq2.TraceRayInline(scene1, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 218u, rq_ray);
+                                         while (rq2.Proceed())
+@@ -2671,4 +2671,4 @@ void comp_main()
+                                                 RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
+-                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq3;
+-                                                rq3.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 218u, rq_ray);
++                                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq3;
++                                                rq3.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 218u, rq_ray);
+                                                 while (rq3.Proceed())
+@@ -3799,4 +3799,4 @@ void comp_main()
+                                 RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
+-                                RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> rq4;
+-                                rq4.TraceRayInline(scene2, RAY_FLAG_FORCE_NON_OPAQUE, 255u, rq_ray);
++                                RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq4;
++                                rq4.TraceRayInline(scene2, RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 255u, rq_ray);
+                                 uint rq4_passes = 0u;
+@@ -4093,4 +4093,4 @@ void comp_main()
+                                     RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
+-                                    RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> rq5;
+-                                    rq5.TraceRayInline(scene2, RAY_FLAG_FORCE_NON_OPAQUE, 255u, rq_ray);
++                                    RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq5;
++                                    rq5.TraceRayInline(scene2, RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 255u, rq_ray);
+                                     uint rq5_passes = 0u;
+diff --git a/shaders/replace/e8c962358d862e3f.compute.hlsl b/shaders/replace/e8c962358d862e3f.compute.hlsl
+index 2f90c02..5286a20 100644
+--- a/shaders/replace/e8c962358d862e3f.compute.hlsl
++++ b/shaders/replace/e8c962358d862e3f.compute.hlsl
+@@ -625,5 +625,5 @@ void comp_main()
+                     {
+-                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE> rq1;
++                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq1;
+                         RayDesc rq1_ray = { rq1_origin, 0.0f, rq1_direction, 20.0f };
+-                        rq1.TraceRayInline(scene_c, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE, 0x10u, rq1_ray);
++                        rq1.TraceRayInline(scene_c, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0x10u, rq1_ray);
+                         while (rq1.Proceed())
+@@ -791,5 +791,5 @@ void comp_main()
+                             uint rq2_count = 0u;
+-                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq2;
++                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq2;
+                             RayDesc rq2_ray = { rq2_origin, rq2_tmin, rq2_direction, rq2_tmax };
+-                            rq2.TraceRayInline(scene_p, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq2_ray);
++                            rq2.TraceRayInline(scene_p, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xA0u, rq2_ray);
+                             while (rq2.Proceed())
+@@ -938,5 +938,5 @@ void comp_main()
+                                     uint rq3_count = 0u;
+-                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq3;
++                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq3;
+                                     RayDesc rq3_ray = { rq3_origin, rq3_tmin, rq3_direction, rq3_tmax };
+-                                    rq3.TraceRayInline(scene_q, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq3_ray);
++                                    rq3.TraceRayInline(scene_q, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xA0u, rq3_ray);
+                                     while (rq3.Proceed())
+@@ -1400,5 +1400,5 @@ void comp_main()
+                                             uint rq4_count = 0u;
+-                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq4;
++                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq4;
+                                             RayDesc rq4_ray = { rq4_origin, rq4_tmin, rq4_direction, rq4_tmax };
+-                                            rq4.TraceRayInline(scene_p, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq4_ray);
++                                            rq4.TraceRayInline(scene_p, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xA0u, rq4_ray);
+                                             while (rq4.Proceed())
+@@ -1547,5 +1547,5 @@ void comp_main()
+                                                     uint rq5_count = 0u;
+-                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq5;
++                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq5;
+                                                     RayDesc rq5_ray = { rq5_origin, rq5_tmin, rq5_direction, rq5_tmax };
+-                                                    rq5.TraceRayInline(scene_q, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 0xA0u, rq5_ray);
++                                                    rq5.TraceRayInline(scene_q, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xA0u, rq5_ray);
+                                                     while (rq5.Proceed())
+diff --git a/shaders/replace/e9c39e7efe3c508d.compute.hlsl b/shaders/replace/e9c39e7efe3c508d.compute.hlsl
+index 53a81ef..7db5d23 100644
+--- a/shaders/replace/e9c39e7efe3c508d.compute.hlsl
++++ b/shaders/replace/e9c39e7efe3c508d.compute.hlsl
+@@ -3886,5 +3886,5 @@ void comp_main()
+                             {
+-                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                 while (rq.Proceed())
+@@ -4142,5 +4142,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -7202,5 +7202,5 @@ void comp_main()
+                                     {
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                         while (rq.Proceed())
+@@ -7432,5 +7432,5 @@ void comp_main()
+                                                     {
+-                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                         while (rq.Proceed())
+@@ -10525,5 +10525,5 @@ void comp_main()
+                             {
+-                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                 while (rq.Proceed())
+@@ -10762,5 +10762,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -13729,5 +13729,5 @@ void comp_main()
+                                     {
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                         while (rq.Proceed())
+@@ -13938,5 +13938,5 @@ void comp_main()
+                                                     {
+-                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                         while (rq.Proceed())
+diff --git a/shaders/replace/f22a76fcb967ee59.compute.hlsl b/shaders/replace/f22a76fcb967ee59.compute.hlsl
+index 316ba0e..a4b5ad8 100644
+--- a/shaders/replace/f22a76fcb967ee59.compute.hlsl
++++ b/shaders/replace/f22a76fcb967ee59.compute.hlsl
+@@ -211,7 +211,7 @@ struct SPIRV_Cross_Input
+ groupshared uint _48[512];
+-static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _1183;
+-static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _1492;
+-static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> _1618;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _1984;
+-static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> _2174;
++static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1183;
++static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1492;
++static RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1618;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _1984;
++static RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _2174;
+ 
+diff --git a/shaders/replace/f607780aa8e502d0.compute.hlsl b/shaders/replace/f607780aa8e502d0.compute.hlsl
+index 2a21ada..0e5fc8c 100644
+--- a/shaders/replace/f607780aa8e502d0.compute.hlsl
++++ b/shaders/replace/f607780aa8e502d0.compute.hlsl
+@@ -72,4 +72,4 @@ struct SPIRV_Cross_Input
+ groupshared uint _42[512];
+-static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> _619;
+-static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_FRONT_FACING_TRIANGLES> _715;
++static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _619;
++static RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_FRONT_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> _715;
+ 
+diff --git a/shaders/replace/f76abe011ea678b3.compute.hlsl b/shaders/replace/f76abe011ea678b3.compute.hlsl
+index d9549da..22960e6 100644
+--- a/shaders/replace/f76abe011ea678b3.compute.hlsl
++++ b/shaders/replace/f76abe011ea678b3.compute.hlsl
+@@ -964,4 +964,4 @@ void comp_main()
+                                 RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
+-                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES> rq1;
+-                                rq1.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES, 218u, rq_ray);
++                                RayQuery<RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq1;
++                                rq1.TraceRayInline(scene0, RAY_FLAG_CULL_BACK_FACING_TRIANGLES | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 218u, rq_ray);
+                                 uint rq1_passes = 0u;
+@@ -1870,4 +1870,4 @@ void comp_main()
+                             RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
+-                            RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> rq2;
+-                            rq2.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE, 255u, rq_ray);
++                            RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq2;
++                            rq2.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 255u, rq_ray);
+                             uint rq2_passes = 0u;
+@@ -2265,4 +2265,4 @@ void comp_main()
+                                 RayDesc rq_ray = { rq_origin, 0.0f, rq_direction, rq_tmax };
+-                                RayQuery<RAY_FLAG_FORCE_NON_OPAQUE> rq3;
+-                                rq3.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE, 255u, rq_ray);
++                                RayQuery<RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq3;
++                                rq3.TraceRayInline(scene1, RAY_FLAG_FORCE_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 255u, rq_ray);
+                                 uint rq3_passes = 0u;
+diff --git a/shaders/replace/fb515ca95d694c18.compute.hlsl b/shaders/replace/fb515ca95d694c18.compute.hlsl
+index 4c60e12..2e9143b 100644
+--- a/shaders/replace/fb515ca95d694c18.compute.hlsl
++++ b/shaders/replace/fb515ca95d694c18.compute.hlsl
+@@ -6975,5 +6975,5 @@ void comp_main()
+                                     {
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                         while (rq.Proceed())
+@@ -7305,5 +7305,5 @@ void comp_main()
+                                                     {
+-                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                         while (rq.Proceed())
+@@ -8990,5 +8990,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -9248,5 +9248,5 @@ void comp_main()
+                                                             {
+-                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                 while (rq.Proceed())
+@@ -12316,5 +12316,5 @@ void comp_main()
+                                                 {
+-                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                     while (rq.Proceed())
+@@ -12659,5 +12659,5 @@ void comp_main()
+                                                                 {
+-                                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                     while (rq.Proceed())
+@@ -14500,5 +14500,5 @@ void comp_main()
+                                                         {
+-                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                             while (rq.Proceed())
+@@ -14754,5 +14754,5 @@ void comp_main()
+                                                                         {
+-                                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                             while (rq.Proceed())
+@@ -18125,5 +18125,5 @@ void comp_main()
+                                     {
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                         while (rq.Proceed())
+@@ -18447,5 +18447,5 @@ void comp_main()
+                                                     {
+-                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                         while (rq.Proceed())
+@@ -20101,5 +20101,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -20359,5 +20359,5 @@ void comp_main()
+                                                             {
+-                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                 while (rq.Proceed())
+@@ -23413,5 +23413,5 @@ void comp_main()
+                                                 {
+-                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                     while (rq.Proceed())
+@@ -23764,5 +23764,5 @@ void comp_main()
+                                                                 {
+-                                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                     while (rq.Proceed())
+@@ -25626,5 +25626,5 @@ void comp_main()
+                                                         {
+-                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                             while (rq.Proceed())
+@@ -25878,5 +25878,5 @@ void comp_main()
+                                                                         {
+-                                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                             while (rq.Proceed())
+@@ -29107,5 +29107,5 @@ void comp_main()
+                                 {
+-                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                     while (rq.Proceed())
+@@ -29407,5 +29407,5 @@ void comp_main()
+                                                 {
+-                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                     while (rq.Proceed())
+@@ -31033,5 +31033,5 @@ void comp_main()
+                                         {
+-                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                             while (rq.Proceed())
+@@ -31273,5 +31273,5 @@ void comp_main()
+                                                         {
+-                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                             while (rq.Proceed())
+@@ -34253,5 +34253,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -34595,5 +34595,5 @@ void comp_main()
+                                                             {
+-                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                 while (rq.Proceed())
+@@ -36384,5 +36384,5 @@ void comp_main()
+                                                     {
+-                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                         while (rq.Proceed())
+@@ -36610,5 +36610,5 @@ void comp_main()
+                                                                     {
+-                                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                         while (rq.Proceed())
+diff --git a/shaders/replace/ffd9788ba9fec033.compute.hlsl b/shaders/replace/ffd9788ba9fec033.compute.hlsl
+index 30746d8..6221992 100644
+--- a/shaders/replace/ffd9788ba9fec033.compute.hlsl
++++ b/shaders/replace/ffd9788ba9fec033.compute.hlsl
+@@ -7016,5 +7016,5 @@ void comp_main()
+                                     {
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                         while (rq.Proceed())
+@@ -7347,5 +7347,5 @@ void comp_main()
+                                                     {
+-                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                         while (rq.Proceed())
+@@ -9075,5 +9075,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -9325,5 +9325,5 @@ void comp_main()
+                                                             {
+-                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                 while (rq.Proceed())
+@@ -12464,5 +12464,5 @@ void comp_main()
+                                                 {
+-                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                     while (rq.Proceed())
+@@ -12818,5 +12818,5 @@ void comp_main()
+                                                                 {
+-                                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                     while (rq.Proceed())
+@@ -14685,5 +14685,5 @@ void comp_main()
+                                                         {
+-                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                             while (rq.Proceed())
+@@ -14946,5 +14946,5 @@ void comp_main()
+                                                                         {
+-                                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                             while (rq.Proceed())
+@@ -19263,5 +19263,5 @@ void comp_main()
+                                     {
+-                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                         while (rq.Proceed())
+@@ -19587,5 +19587,5 @@ void comp_main()
+                                                     {
+-                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                         while (rq.Proceed())
+@@ -21260,5 +21260,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -21508,5 +21508,5 @@ void comp_main()
+                                                             {
+-                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                 while (rq.Proceed())
+@@ -24570,5 +24570,5 @@ void comp_main()
+                                                 {
+-                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                     while (rq.Proceed())
+@@ -24929,5 +24929,5 @@ void comp_main()
+                                                                 {
+-                                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                     while (rq.Proceed())
+@@ -26788,5 +26788,5 @@ void comp_main()
+                                                         {
+-                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                             while (rq.Proceed())
+@@ -27032,5 +27032,5 @@ void comp_main()
+                                                                         {
+-                                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                             while (rq.Proceed())
+@@ -31083,5 +31083,5 @@ void comp_main()
+                                 {
+-                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                     while (rq.Proceed())
+@@ -31398,5 +31398,5 @@ void comp_main()
+                                                 {
+-                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                     RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                    rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                     while (rq.Proceed())
+@@ -33061,5 +33061,5 @@ void comp_main()
+                                         {
+-                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                             while (rq.Proceed())
+@@ -33293,5 +33293,5 @@ void comp_main()
+                                                         {
+-                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                            RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                             RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                            rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                             while (rq.Proceed())
+@@ -36255,5 +36255,5 @@ void comp_main()
+                                             {
+-                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                 while (rq.Proceed())
+@@ -36598,5 +36598,5 @@ void comp_main()
+                                                             {
+-                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                 RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                 while (rq.Proceed())
+@@ -38407,5 +38407,5 @@ void comp_main()
+                                                     {
+-                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                         while (rq.Proceed())
+@@ -38635,5 +38635,5 @@ void comp_main()
+                                                                     {
+-                                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
++                                                                        RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
+                                                                         RayDesc rq_ray = { rq_origin, rq_tmin, rq_direction, rq_tmax };
+-                                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH, 0xE5u, rq_ray);
++                                                                        rq.TraceRayInline(scene0, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES, 0xE5u, rq_ray);
+                                                                         while (rq.Proceed())
