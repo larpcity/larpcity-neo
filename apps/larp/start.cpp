@@ -154,6 +154,18 @@ Result<Path> pipelines_dir(const Config& cfg, const Path& settings) {
 
 std::span<const MenuVar> menu_vars() noexcept { return kMenuVars; }
 
+bool env_chooses(const wchar_t* value) noexcept {
+  if (value == nullptr) return false;
+  // Unicode's White_Space, every one of them in UTF-16's first plane.
+  const auto space = [](wchar_t c) {
+    return c == L' ' || (c >= 0x09 && c <= 0x0D) || c == 0x85 || c == 0xA0 || c == 0x1680 ||
+           (c >= 0x2000 && c <= 0x200A) || c == 0x2028 || c == 0x2029 || c == 0x202F || c == 0x205F || c == 0x3000;
+  };
+  for (const wchar_t* at = value; *at != L'\0'; ++at)
+    if (!space(*at)) return true;
+  return false;
+}
+
 std::optional<std::string_view> menu_var_value(const MenuVar& option, std::string_view value) noexcept {
   for (const auto& [from, to] : option.values)
     if (from == value) return to;
@@ -164,7 +176,7 @@ std::pair<std::optional<u64>, std::optional<u64>> menu_choices_at(const Path& se
                                                                   std::optional<u64> card) {
   for (const MenuVar& option : kMenuVars) {
     const std::wstring var(option.var.begin(), option.var.end());
-    if (_wgetenv(var.c_str()) != nullptr) continue;
+    if (env_chooses(_wgetenv(var.c_str()))) continue;
     const std::optional<std::string> value = hle::settings::menu_value(settings, option.key);
     if (!value) continue;
     const std::optional<std::string_view> to = menu_var_value(option, *value);

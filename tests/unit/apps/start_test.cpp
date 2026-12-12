@@ -149,6 +149,20 @@ TEST(start_menu_choices) {
   CHECK(budgets.first == 2000u && budgets.second == 8000u);
   _wputenv_s(L"LARP_CONTROLS", L"");
   _wputenv_s(L"LARP_PROMPTS", L"");
+
+  // A blank variable chooses nothing, as its readers take it: the menu's
+  // choice is used (upstream larp #5152).
+  for (const wchar_t* value : {static_cast<const wchar_t*>(nullptr), L"", L" ", L"\t", L" \r", L"\u3000\u00A0"})
+    CHECK(!start::env_chooses(value));
+  for (const wchar_t* value : {L"pad", L" mnk ", L"0"}) CHECK(start::env_chooses(value));
+  _wputenv_s(L"LARP_CONTROLS", L" ");
+  _wputenv_s(L"LARP_PROMPTS", L"\t");
+  budgets = start::menu_choices_at(file, std::nullopt, std::nullopt);
+  CHECK(std::wstring_view(_wgetenv(L"LARP_CONTROLS")) == L"mnk");
+  CHECK(std::wstring_view(_wgetenv(L"LARP_PROMPTS")) == L"keys");
+  CHECK(settings::was_set_by_menu("LARP_CONTROLS") && settings::was_set_by_menu("LARP_PROMPTS"));
+  _wputenv_s(L"LARP_CONTROLS", L"");
+  _wputenv_s(L"LARP_PROMPTS", L"");
 }
 
 // main.rs `config_distinguishes_a_game_file_from_its_directory`.
