@@ -1,6 +1,10 @@
 // apps/larp neo_switches.h: the switch file's reading and what the Neo switches set of the released
 // layer's own variables. Every switch is off when nothing is set.
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -9,6 +13,8 @@
 
 #include "check.h"
 #include "../../../apps/larp/neo_switches.h"
+#include "larp/hle/modules/gameinput.h"
+#include "larp/hle/modules/gameinput/script.h"
 
 using namespace larp;
 namespace neo = larp::app::neo;
@@ -114,4 +120,72 @@ TEST(neo_keep_all_needs_the_memory_and_the_commit_headroom) {
   REQUIRE((neo::derived(env_of({{"LARP_NEO_KEEP_ALL_RAM_GB", "1"}, {"LARP_KEEP_GRAPHICS_PIPELINES", "0"}}),
                        {.ram_gib = 127, .commit_headroom_gib = 200})
               .empty()));
+}
+
+namespace {
+
+namespace gi = larp::hle::gameinput;
+
+// A host with no pad in any slot.
+class NoPad final : public gi::Source {
+ public:
+  std::optional<gi::PadState> pad(usize) override { return std::nullopt; }
+  std::vector<gi::KeyState> keys() override { return {}; }
+  gi::Rumbler rumbler() const override { return {}; }
+};
+
+// The source `script::wrap` makes of a host with no pad, and whether it is that host still (no script).
+std::pair<std::unique_ptr<gi::Source>, bool> wrapped() {
+  auto host = std::make_unique<NoPad>();
+  const gi::Source* const was = host.get();
+  auto out = gi::script::wrap(std::move(host));
+  const bool same = out.get() == was;
+  return {std::move(out), same};
+}
+
+std::string utf8(const std::filesystem::path& path) {
+  const std::u8string text = path.u8string();
+  return std::string(reinterpret_cast<const char*>(text.data()), text.size());
+}
+
+}  // namespace
+
+// The way a bench run plays a script with no launcher edit: `LARP_INPUT_SCRIPT=<path>` in the switch file,
+// whose text is UTF-8, so a path with letters past ASCII (a user folder's name) is the file's own.
+TEST(neo_switch_file_names_the_input_script_by_its_utf8_path) {
+  const std::filesystem::path dir = check::temp_dir() / std::filesystem::path(u8"neo Jo\u00e3o \u00e7\u00e3o");
+  std::filesystem::create_directories(dir);
+  const std::filesystem::path script = dir / "steps.txt";
+  std::ofstream(script, std::ios::binary) << "0s down A\n";
+  _wputenv_s(L"LARP_INPUT_SCRIPT", L"");
+  const neo::SwitchFile file = neo::set_switches("\xEF\xBB\xBFLARP_INPUT_SCRIPT=" + utf8(script) + "\r\n");
+  REQUIRE((file.set.size() == 1 && file.kept.empty() && file.bad.empty()));
+  CHECK((file.set[0].second == utf8(script)));
+  CHECK((gi::env_path(L"LARP_INPUT_SCRIPT") == script));
+  auto [source, same] = wrapped();
+  CHECK((!same));
+  const std::optional<gi::PadState> pad = source->pad(0);
+  CHECK((pad && (pad->buttons & gi::A) != 0));
+  _wputenv_s(L"LARP_INPUT_SCRIPT", L"");
+}
+
+// A script the switch file names but that cannot be read, or has a bad line, plays nothing: the host's input
+// stands. A variable the environment sets already is left as it is.
+TEST(neo_switch_file_input_script_unread_or_refused_plays_nothing) {
+  const std::filesystem::path dir = check::temp_dir() / "neo-input-refused";
+  std::filesystem::create_directories(dir);
+  _wputenv_s(L"LARP_INPUT_SCRIPT", L"");
+  REQUIRE((neo::set_switches("LARP_INPUT_SCRIPT=" + utf8(dir / "none.txt")).set.size() == 1));
+  CHECK((wrapped().second));
+  const std::filesystem::path bad = dir / "bad.txt";
+  std::ofstream(bad, std::ios::binary) << "0s down A\n1s jump A\n";
+  _wputenv_s(L"LARP_INPUT_SCRIPT", L"");
+  REQUIRE((neo::set_switches("LARP_INPUT_SCRIPT=" + utf8(bad)).set.size() == 1));
+  CHECK((wrapped().second));
+  // The environment's own value stands over the file's.
+  const neo::SwitchFile kept = neo::set_switches("LARP_INPUT_SCRIPT=" + utf8(dir / "other.txt"));
+  CHECK((kept.set.empty() && kept.kept.size() == 1 && kept.kept[0] == "LARP_INPUT_SCRIPT"));
+  CHECK((gi::env_path(L"LARP_INPUT_SCRIPT") == bad));
+  _wputenv_s(L"LARP_INPUT_SCRIPT", L"");
+  CHECK((wrapped().second));
 }

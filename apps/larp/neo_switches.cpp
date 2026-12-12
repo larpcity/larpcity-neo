@@ -72,7 +72,21 @@ std::optional<u64> number(std::string_view v) {
   return n;
 }
 
-std::wstring wide(std::string_view v) { return std::wstring(v.begin(), v.end()); }
+// The file's text is UTF-8; a value that is not (a file saved in the system's code page) is read in that page.
+std::wstring wide(std::string_view v) {
+  const int len = static_cast<int>(v.size());
+  UINT page = CP_UTF8;
+  DWORD flags = MB_ERR_INVALID_CHARS;
+  int n = len == 0 ? 0 : MultiByteToWideChar(page, flags, v.data(), len, nullptr, 0);
+  if (n <= 0 && len != 0) {
+    page = CP_ACP;
+    flags = 0;
+    n = MultiByteToWideChar(page, flags, v.data(), len, nullptr, 0);
+  }
+  std::wstring out(static_cast<usize>(n > 0 ? n : 0), L'\0');
+  if (n > 0) MultiByteToWideChar(page, flags, v.data(), len, out.data(), n);
+  return out;
+}
 
 std::optional<std::string> process_env(std::string_view var) {
   const wchar_t* const value = _wgetenv(wide(var).c_str());
@@ -83,11 +97,8 @@ std::optional<std::string> process_env(std::string_view var) {
 }
 
 // What `read_switch_file` did, for `start_switches`' lines.
-struct FileResult {
+struct FileResult : SwitchFile {
   bool found = false;
-  std::vector<std::pair<std::string, std::string>> set;
-  std::vector<std::string> kept;  // fixed by the environment
-  std::vector<std::string> bad;
 };
 FileResult& file_result() {
   static FileResult result;
@@ -131,6 +142,20 @@ std::vector<std::pair<std::string, std::string>> switch_lines(std::string_view t
   return out;
 }
 
+SwitchFile set_switches(std::string_view text) {
+  SwitchFile result;
+  for (auto& [name, value] : switch_lines(text, &result.bad)) {
+    const std::wstring var = wide(name);
+    if (_wgetenv(var.c_str()) != nullptr) {
+      result.kept.push_back(name);
+      continue;
+    }
+    _wputenv_s(var.c_str(), wide(value).c_str());
+    result.set.emplace_back(std::move(name), std::move(value));
+  }
+  return result;
+}
+
 void read_switch_file() {
   wchar_t exe[1024];
   const DWORD n = GetModuleFileNameW(nullptr, exe, static_cast<DWORD>(std::size(exe)));
@@ -145,16 +170,8 @@ void read_switch_file() {
   const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   FileResult& result = file_result();
   result.found = true;
-  for (auto& [name, value] : switch_lines(text, &result.bad)) {
-    const std::wstring var = wide(name);
-    if (_wgetenv(var.c_str()) != nullptr) {
-      result.kept.push_back(name);
-      continue;
-    }
-    // First thing in `main`: no thread of ours reads the environment yet.
-    _wputenv_s(var.c_str(), wide(value).c_str());
-    result.set.emplace_back(std::move(name), std::move(value));
-  }
+  // First thing in `main`: no thread of ours reads the environment yet.
+  static_cast<SwitchFile&>(result) = set_switches(text);
 }
 
 std::vector<std::pair<std::string_view, std::string_view>> derived(const Env& env, const Machine& pc,
