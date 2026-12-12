@@ -45,7 +45,7 @@ The Rust code is the source of the regular LarpCity at commit [`06c7b857`](https
 | F10 settings menu in the game | the classic panel, English only; its Controls tab does not write `controls.ini` yet | yes |
 | Mods loader, trainer | the mods loader; no trainer yet | yes |
 | Languages | English | many |
-| Controllers | XInput; PlayStation pads through SDL3 (no trigger rumble, adaptive triggers or light bar) | XInput, native DualSense |
+| Controllers | XInput; PlayStation pads through SDL3 (or native DualSense/DS4 HID with adaptive triggers, trigger rumble, and light bar via `LARP_PAD_HID=1` or without `SDL3.dll`) | XInput, native DualSense |
 
 Because the GPU and shader code is the released one, the picture is meant to be the same as v1.2.6-rc.2 (the AMD build: as `v1.2.4-amd`), with the fixes Neo carries from later larp (`patches/rust`, such as v1.3.0's fix of the bumper flicker with DLSS frame generation). Everything around it is new code.
 

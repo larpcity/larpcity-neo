@@ -17,6 +17,7 @@
 #include "larp/hle/host.h"
 #include "larp/hle/modules/gameinput/controls.h"
 #include "larp/hle/modules/gameinput/mouse.h"
+#include "larp/hle/modules/gameinput/playstation.h"
 #include "larp/hle/modules/gameinput/script.h"
 #include "larp/hle/modules/gameinput/sdl.h"
 #include "larp/hle/modules/gameinput/stats.h"
@@ -65,14 +66,6 @@ bool has_key(std::span<const KeyState> keys, u8 vk) noexcept {
 std::atomic<bool> g_menu_open{false};
 
 PadActivity g_activity;
-
-/// Stand-ins for larp-hle modules/gameinput/playstation.rs (not ported): no
-/// PlayStation pad over HID, its trigger hooks off.
-namespace playstation {
-constexpr bool hooks_enabled() noexcept { return false; }
-constexpr bool enabled() noexcept { return false; }
-constexpr void set_levels(float, float) noexcept {}
-}  // namespace playstation
 
 /// A variable of the environment (UTF-16 to UTF-8); nullopt when unset.
 std::optional<std::string> env_string(const wchar_t* name) {
@@ -767,15 +760,22 @@ Hub* start_hub(std::unique_ptr<Source> source) {
   return hub;
 }
 
-/// The host's input: pads from SDL when it starts, else from XInput; the
-/// keyboard either way.
+/// The host's input: pads from native PlayStation HID + XInput when
+/// `LARP_PAD_HID=1`, else SDL when it starts, else XInput + native PlayStation HID;
+/// the keyboard either way.
 std::unique_ptr<Source> host_source() {
+  if (playstation::hid_preferred()) {
+    LARP_LOG(Info, "gameinput", "host pads: native PlayStation HID + XInput (LARP_PAD_HID=1)");
+    return playstation::make_composite_source(
+        std::make_unique<host::Host>(), playstation::start_hid_only_source(), true);
+  }
   auto started = sdl::start();
   if (started) return std::move(*started);
   const std::string why = started.error();
-  LARP_LOG(Warn, "gameinput", "host pads: from XInput, which sees no DualShock 4 or DualSense",
-           log_arg("why", why));
-  return std::make_unique<host::Host>();
+  LARP_LOG(Info, "gameinput", "host pads: XInput + native PlayStation HID (DualShock 4 / DualSense)",
+           log_arg("sdl_skip", why));
+  return playstation::make_composite_source(
+      std::make_unique<host::Host>(), playstation::start_hid_only_source(), false);
 }
 
 Hub* the_hub() {

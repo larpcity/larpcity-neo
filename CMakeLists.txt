@@ -517,6 +517,9 @@ larp_library(larp_hle
   $<$<PLATFORM_ID:Windows>:src/hle/modules/waits_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/hle/modules/gameinput_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/hle/modules/gameinput/sdl_win.cpp>
+  $<$<PLATFORM_ID:Windows>:src/hle/modules/gameinput/playstation_win.cpp>
+  src/hle/modules/gameinput/playstation.cpp
+  src/hle/modules/gameinput/ps5_trigger.cpp
   src/hle/modules/gameinput/script.cpp
   $<$<PLATFORM_ID:Windows>:src/hle/modules/dstorage_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/hle/modules/dstorage/store_win.cpp>
@@ -845,6 +848,7 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/hle/files_paths_test.cpp)
   # The `exposure` option and the layer's part for it (larpcity-neo#8).
   target_sources(larp_unit PRIVATE tests/unit/hle/settings_exposure_test.cpp)
+  target_sources(larp_unit PRIVATE tests/unit/hle/playstation_test.cpp)
   # `larp zip-logs` on made folders.
   target_sources(larp_unit PRIVATE tests/unit/apps/ziplogs_test.cpp apps/larp/ziplogs.cpp)
   # `larp nv-profile` on a driver of the test's own: none reaches nvapi64.dll.
