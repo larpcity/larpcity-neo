@@ -1832,6 +1832,10 @@ int gpu_pix_run(int argc, char** argv);
 // tools/refdiff_gpu_draw_indirect.cpp: draw.rs's State::execute_indirect; -1 where the mode is not its.
 int gpu_draw_indirect_run(int argc, char** argv);
 
+// tools/refdiff_gpu_descriptor_diag.cpp: descriptor.rs's, descriptor/stage.rs's and descriptor/host.rs's
+// diagnostics; -1 where the mode is not its.
+int gpu_descriptor_diag_run(int argc, char** argv);
+
 int gpu_run(int argc, char** argv) {
   if (const int mem = gpu_mem_run(argc, argv); mem >= 0) return mem;
   if (const int copies = gpu_copy_run(argc, argv); copies >= 0) return copies;
@@ -1963,6 +1967,7 @@ int gpu_run(int argc, char** argv) {
   if (const int async_n8 = gpu_pipeline_async_run(argc, argv); async_n8 >= 0) return async_n8;
   if (const int ahead_n1 = gpu_pipeline_ahead_run(argc, argv); ahead_n1 >= 0) return ahead_n1;
   if (const int indirect_a1 = gpu_indirect_run(argc, argv); indirect_a1 >= 0) return indirect_a1;
+  if (const int descriptor_diag = gpu_descriptor_diag_run(argc, argv); descriptor_diag >= 0) return descriptor_diag;
   if (argc >= 3 && std::strcmp(argv[1], "gpu-leaves") == 0) return gpu_leaves_cases(std::strtoull(argv[2], nullptr, 10));
   if (argc >= 3 && std::strcmp(argv[1], "gpu-barriers") == 0)
     return gpu_barriers_cases(std::strtoull(argv[2], nullptr, 10));
