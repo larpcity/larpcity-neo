@@ -342,6 +342,21 @@ TEST(release_controls_text_and_key_names) {
   CHECK(parse_vk("SHIFT") == u8{0x10} && parse_vk("RCtrl") == u8{0xA3} && parse_vk("0x41") == u8{0x41});
   CHECK(parse_vk("F12") == u8{0x7B} && parse_vk("backslash") == u8{0xDC} && parse_vk("`") == u8{0xC0});
   CHECK(!parse_vk("nope").has_value() && !parse_vk("").has_value() && !parse_vk("0x1FF").has_value());
+
+  // Rust's `str::trim` takes Unicode's white space too: a line pasted from a web page with no-break spaces
+  // (U+00A0), or an ideographic space (U+3000), reads as typed. Other characters stay.
+  const controls::Entries pasted = controls::parse_ini(
+      "\xC2\xA0sprint\xC2\xA0=\xC2\xA0Space\xC2\xA0\n"
+      "mouse_sensitivity = 1.5\xE3\x80\x80\n"
+      "walk = G\xE2\x80\xAF; comment\n"
+      "jump = caf\xC3\xA9\n");
+  CHECK(pasted.size() == 4);
+  CHECK(pasted.contains("sprint") && pasted.at("sprint") == "Space");
+  CHECK(pasted.contains("mouse_sensitivity") && pasted.at("mouse_sensitivity") == "1.5");
+  CHECK(pasted.contains("walk") && pasted.at("walk") == "G");
+  CHECK(pasted.contains("jump") && pasted.at("jump") == "caf\xC3\xA9");
+  CHECK(parse_vk("\xC2\xA0" "F5\xC2\xA0") == u8{0x74});
+  CHECK(controls::parse_ini("only = \xC2\xA0\n").empty());
   for (unsigned vk = 1; vk < 256; ++vk) {
     // Every name the log shows reads back as its key.
     CHECK(parse_vk(controls::vk_name(static_cast<u8>(vk))) == static_cast<u8>(vk));

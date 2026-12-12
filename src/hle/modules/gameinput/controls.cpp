@@ -9,19 +9,14 @@
 #include <format>
 #include <system_error>
 
+#include "larp/core/switch.h"
+
 namespace larp::hle::gameinput::controls {
 
 namespace {
 
-constexpr bool is_space(char c) noexcept {
-  return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f';
-}
-
-std::string_view trim(std::string_view s) noexcept {
-  while (!s.empty() && is_space(s.front())) s.remove_prefix(1);
-  while (!s.empty() && is_space(s.back())) s.remove_suffix(1);
-  return s;
-}
+// Rust's `str::trim`, as mouse.rs uses it: Unicode's white space too (a no-break space pasted from a web page).
+std::string_view trim(std::string_view s) noexcept { return switches::detail::trimmed(s); }
 
 constexpr char lower(char c) noexcept { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
 constexpr char upper(char c) noexcept { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c; }
