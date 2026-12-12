@@ -285,10 +285,9 @@ pub extern "C" fn larp_rs_kernel_wrote(at: usize, len: usize) {
 
 thread_local! {
     /// The guards of this thread's reads of title memory in place and of
-    /// its changes of mapping, innermost last (the layer does not name
-    /// their types).
-    static READING: RefCell<Vec<Box<dyn std::any::Any>>> = const { RefCell::new(Vec::new()) };
-    static REMAPPING: RefCell<Vec<Box<dyn std::any::Any>>> = const { RefCell::new(Vec::new()) };
+    /// its changes of mapping, innermost last.
+    static READING: RefCell<Vec<larp_gpu::Reading>> = const { RefCell::new(Vec::new()) };
+    static REMAPPING: RefCell<Vec<larp_gpu::Remapping>> = const { RefCell::new(Vec::new()) };
 }
 
 /// `title_memory_reading`: held until this thread's next
@@ -296,7 +295,7 @@ thread_local! {
 #[unsafe(no_mangle)]
 pub extern "C" fn larp_rs_title_memory_reading(at: usize, len: usize) {
     let held = larp_gpu::title_memory_reading(at, len);
-    READING.with_borrow_mut(|r| r.push(Box::new(held)));
+    READING.with_borrow_mut(|r| r.push(held));
 }
 
 #[unsafe(no_mangle)]
@@ -519,7 +518,7 @@ pub extern "C" fn larp_rs_wcdemand_reserved(base: usize, len: usize, protect: u3
 #[unsafe(no_mangle)]
 pub extern "C" fn larp_rs_title_memory_remapping(at: usize, len: usize) {
     let held = larp_gpu::title_memory_remapping(at, len);
-    REMAPPING.with_borrow_mut(|r| r.push(Box::new(held)));
+    REMAPPING.with_borrow_mut(|r| r.push(held));
 }
 
 #[unsafe(no_mangle)]

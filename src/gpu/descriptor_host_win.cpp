@@ -26,7 +26,7 @@ static_assert(sizeof(D3D12_SAMPLER_DESC) == sizeof(sampler::HostDesc));
 constexpr u32 kBuffer = 1;
 
 // The table in use. A replaced one is kept: a call under way may read it.
-std::atomic<const HostHooks*> g_hooks{nullptr};
+alignas(64) std::atomic<const HostHooks*> g_hooks{nullptr};
 const HostHooks& hooks() noexcept {
   static const HostHooks none{};
   const HostHooks* const h = g_hooks.load(std::memory_order_acquire);

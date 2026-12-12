@@ -263,7 +263,7 @@ TEST(gpu_stage_a_staged_view_on_the_host) {
   dh::set_host_hooks(host_hooks);
   st::StageHooks hooks;
   hooks.host_retire_release = [](dh::Kept) { ++g_retired; };
-  hooks.host_reap_now = [](std::shared_ptr<void>) { ++g_reaped; };
+  hooks.host_reap_now = [](std::move_only_function<void()>) { ++g_reaped; };
   st::set_stage_hooks(hooks);
 
   // Before a region: a view is made at a single slot of the list's.

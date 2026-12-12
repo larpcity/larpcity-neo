@@ -33,8 +33,11 @@ This object_of(usize resource) noexcept { return reinterpret_cast<This>(resource
 
 constexpr u64 sat_add(u64 a, u64 b) noexcept { return a + b < a ? ~u64{0} : a + b; }
 
-std::array<std::atomic<u64>, detail::kNEnd> g_counts{};
-void count_n(usize n, u64 by) noexcept { g_counts[n].fetch_add(by, std::memory_order_relaxed); }
+struct alignas(64) AlignedCounter {
+  std::atomic<u64> value{0};
+};
+std::array<AlignedCounter, detail::kNEnd> g_counts{};
+void count_n(usize n, u64 by) noexcept { g_counts[n].value.fetch_add(by, std::memory_order_relaxed); }
 void count(usize n) noexcept { count_n(n, 1); }
 
 void retire_release(host::Kept resource) {
@@ -199,8 +202,11 @@ detail::Order<Ended> g_order;
 // Lets go the ended views and sets no live list can find any more: a burst
 // on the releasing thread, not on the thread that records or submits.
 void let_go(std::vector<Ended> ready) {
-  if (ready.size() >= kReapedFrom && g_hooks.host_reap_now != nullptr)
-    g_hooks.host_reap_now(std::make_shared<std::vector<Ended>>(std::move(ready)));
+  if (ready.size() >= kReapedFrom && g_hooks.host_reap_now != nullptr) {
+    // Move into a unique_ptr inside move_only_function (single allocation, no atomic refcount).
+    auto batch = std::make_unique<std::vector<Ended>>(std::move(ready));
+    g_hooks.host_reap_now([batch = std::move(batch)]() mutable { batch.reset(); });
+  }
   // (Else dropped here.)
 }
 
@@ -1461,7 +1467,7 @@ void sweep() {
 namespace ways {
 namespace {
 constexpr usize kN = 4;
-std::array<std::atomic<u64>, kN> g_total{};
+alignas(64) std::array<AlignedCounter, kN> g_total{};
 struct Local {
   std::array<u64, kN> counts{};
   u32 adds = 0;
@@ -1474,7 +1480,7 @@ std::string text(std::mutex& mu, std::array<u64, kN>& seen, f64 frames) {
   {
     const std::lock_guard lock(mu);
     for (usize i = 0; i < kN; ++i) {
-      const u64 now = g_total[i].load(std::memory_order_relaxed);
+      const u64 now = g_total[i].value.load(std::memory_order_relaxed);
       const u64 n = now - seen[i];
       seen[i] = now;
       v[i] = static_cast<f64>(n) / (frames > 1.0 ? frames : 1.0);
@@ -1493,7 +1499,7 @@ void add(Way way) {
   if (++l.adds == kTogether) {
     l.adds = 0;
     for (usize i = 0; i < kN; ++i)
-      if (const u64 v = std::exchange(l.counts[i], 0); v != 0) g_total[i].fetch_add(v, std::memory_order_relaxed);
+      if (const u64 v = std::exchange(l.counts[i], 0); v != 0) g_total[i].value.fetch_add(v, std::memory_order_relaxed);
   }
 }
 
@@ -1507,7 +1513,7 @@ void report(f64 frames) {
 
 std::array<u64, 4> totals() noexcept {
   std::array<u64, 4> out{};
-  for (usize i = 0; i < kN; ++i) out[i] = g_total[i].load(std::memory_order_relaxed);
+  for (usize i = 0; i < kN; ++i) out[i] = g_total[i].value.load(std::memory_order_relaxed);
   return out;
 }
 }  // namespace ways
@@ -1626,7 +1632,7 @@ std::optional<std::pair<u32, u32>> named(u64 key, u64 place) {
   return std::pair<u32, u32>{i, generation};
 }
 
-u64 counted(usize n) noexcept { return n < kNEnd ? g_counts[n].load(std::memory_order_relaxed) : 0; }
+u64 counted(usize n) noexcept { return n < kNEnd ? g_counts[n].value.load(std::memory_order_relaxed) : 0; }
 
 OrderNow order_now() {
   const std::lock_guard lock(g_order_mu);

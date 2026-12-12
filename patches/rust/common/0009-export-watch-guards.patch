@@ -1,0 +1,18 @@
+Neo: export watch::Reading and watch::Remapping from larp_gpu for zero-alloc FFI guards
+
+Purpose: Re-exports Reading and Remapping from larp_gpu::watch so ffi/larp-gpu-ffi can store concrete guard values in thread_local Vec<Reading> / Vec<Remapping> instead of heap-allocating Box<dyn Any> per title_memory_reading / title_memory_remapping call.
+Roadmap: Goal #3 (CPU overhead reduction)
+Switch: none
+Quality: none
+Cache: none
+Measured: Eliminates one mimalloc Box<dyn Any> allocation + dynamic drop per guard push/pop on the FFI boundary.
+Applies-to: release 06c7b857, amd 15c6efcd
+
+diff --git a/crates/larp-gpu/src/lib.rs b/crates/larp-gpu/src/lib.rs
+index 0000000..1111111 100644
+--- a/crates/larp-gpu/src/lib.rs
++++ b/crates/larp-gpu/src/lib.rs
+@@ -210,2 +210,2 @@ pub use watch::{
+-    ViewShort, kernel_write_begins, kernel_wrote, title_memory_reading, title_memory_remapped,
++    Reading, Remapping, ViewShort, kernel_write_begins, kernel_wrote, title_memory_reading, title_memory_remapped,
+     title_memory_remapping,

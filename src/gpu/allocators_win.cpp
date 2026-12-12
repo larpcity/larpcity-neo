@@ -17,7 +17,10 @@ constexpr std::string_view kModule = "larp_gpu::allocators";
 constexpr D3D12_COMMAND_LIST_TYPE kKinds[2] = {D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_COMMAND_LIST_TYPE_COPY};
 
 AllocatorsHooks g_hooks;
-std::atomic<u64> g_counts[5];
+struct alignas(64) AlignedCounter {
+  std::atomic<u64> value{0};
+};
+AlignedCounter g_counts[5];
 
 struct State {
   // Leases out: lists recorded from it since its reset whose recording is
@@ -48,7 +51,7 @@ struct detail::Pooled {
   Pooled& operator=(const Pooled&) = delete;
   ~Pooled() {
     allocator->Release();
-    g_counts[detail::kAlive].fetch_sub(1, std::memory_order_relaxed);
+    g_counts[detail::kAlive].value.fetch_sub(1, std::memory_order_relaxed);
   }
 };
 
@@ -69,7 +72,7 @@ void free_one(PooledRef pooled) {
   // recording, and none the card may still run.
   if (const HRESULT hr = pooled->allocator->Reset(); FAILED(hr) && g_hooks.host_fail != nullptr)
     g_hooks.host_fail(std::format("a command allocator did not reset ({:#010x})", static_cast<u32>(hr)));
-  g_counts[detail::kReset].fetch_add(1, std::memory_order_relaxed);
+  g_counts[detail::kReset].value.fetch_add(1, std::memory_order_relaxed);
   const usize kind = pooled->kind;
   const std::lock_guard guard(g_free_mu);
   g_free[kind].push_back(std::move(pooled));
@@ -115,7 +118,7 @@ bool claim(Pooled& pooled, u64 frame) {
   state.leases += 1;
   if (state.frame != frame) {
     state.frame = frame;
-    g_counts[detail::kUsed].fetch_add(1, std::memory_order_relaxed);
+    g_counts[detail::kUsed].value.fetch_add(1, std::memory_order_relaxed);
   }
   return true;
 }
@@ -141,7 +144,7 @@ std::expected<PooledRef, Error> take(usize kind, bool taken) {
                                                           reinterpret_cast<void**>(&allocator));
         FAILED(hr) || allocator == nullptr)
       return std::unexpected(FAILED(hr) ? hr : E_FAIL);
-    g_counts[detail::kAlive].fetch_add(1, std::memory_order_relaxed);
+    g_counts[detail::kAlive].value.fetch_add(1, std::memory_order_relaxed);
     pooled = std::make_shared<Pooled>(allocator, kind);
   }
   {
@@ -184,7 +187,7 @@ std::expected<Lease, Error> open_with(usize kind, With&& with) {
   }
   ID3D12CommandAllocator* const allocator = pooled->allocator;
   Lease lease(std::move(pooled));
-  g_counts[detail::kLists].fetch_add(1, std::memory_order_relaxed);
+  g_counts[detail::kLists].value.fetch_add(1, std::memory_order_relaxed);
   if (const HRESULT hr = with(allocator); FAILED(hr)) return std::unexpected(hr);
   return lease;
 }
@@ -246,13 +249,13 @@ std::expected<ID3D12GraphicsCommandList*, Error> closed_list(usize kind, ID3D12D
   return list;
 }
 
-void skipped() noexcept { g_counts[detail::kSkipped].fetch_add(1, std::memory_order_relaxed); }
+void skipped() noexcept { g_counts[detail::kSkipped].value.fetch_add(1, std::memory_order_relaxed); }
 
 void log(f64 frames) {
-  const u64 used = g_counts[detail::kUsed].exchange(0, std::memory_order_relaxed);
-  const u64 reset = g_counts[detail::kReset].exchange(0, std::memory_order_relaxed);
-  const u64 lists = g_counts[detail::kLists].exchange(0, std::memory_order_relaxed);
-  const u64 skips = g_counts[detail::kSkipped].exchange(0, std::memory_order_relaxed);
+  const u64 used = g_counts[detail::kUsed].value.exchange(0, std::memory_order_relaxed);
+  const u64 reset = g_counts[detail::kReset].value.exchange(0, std::memory_order_relaxed);
+  const u64 lists = g_counts[detail::kLists].value.exchange(0, std::memory_order_relaxed);
+  const u64 skips = g_counts[detail::kSkipped].value.exchange(0, std::memory_order_relaxed);
   const usize kept_free = detail::free_count();
   if (log_cap() < Level::Debug) return;
   log_text(Level::Debug, kModule,
@@ -261,7 +264,7 @@ void log(f64 frames) {
                        "held nothing {:.1f}",
                        static_cast<f64>(used) / frames, static_cast<f64>(lists) / frames,
                        static_cast<f64>(lists) / static_cast<f64>(used > 1 ? used : 1), static_cast<f64>(reset) / frames,
-                       g_counts[detail::kAlive].load(std::memory_order_relaxed), kept_free,
+                       g_counts[detail::kAlive].value.load(std::memory_order_relaxed), kept_free,
                        static_cast<f64>(skips) / frames));
 }
 
@@ -269,7 +272,7 @@ namespace detail {
 
 std::array<u64, 5> counts() noexcept {
   std::array<u64, 5> c{};
-  for (usize i = 0; i < 5; ++i) c[i] = g_counts[i].load(std::memory_order_relaxed);
+  for (usize i = 0; i < 5; ++i) c[i] = g_counts[i].value.load(std::memory_order_relaxed);
   return c;
 }
 

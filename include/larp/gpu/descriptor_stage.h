@@ -23,6 +23,7 @@
 
 #include <array>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -248,9 +249,9 @@ struct StageHooks {
   // host::retire_release(0, resource): let go once no running submission may
   // read it (null: at once).
   void (*host_retire_release)(host::Kept resource) = nullptr;
-  // host::reap_now(0, object): `object` is let go on the releasing thread
-  // (null: here).
-  void (*host_reap_now)(std::shared_ptr<void> object) = nullptr;
+  // host::reap_now(0, task): `task` is run on the releasing thread
+  // (null: dropped here).
+  void (*host_reap_now)(std::move_only_function<void()> task) = nullptr;
   // regions::told and regions::graphics_heap (null: 0, and no runs).
   u64 (*regions_told)() = nullptr;
   std::vector<std::pair<u64, u64>> (*regions_graphics_heap)() = nullptr;

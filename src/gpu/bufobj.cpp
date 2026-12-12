@@ -19,17 +19,20 @@ constexpr std::string_view kModule = "larp_gpu::bufobj";
 constexpr auto kRelaxed = std::memory_order_relaxed;
 constexpr usize kMax = ~usize{0};
 
-// Since the start.
-std::atomic<u64> g_ever[kCountsN]{};
+// Since the start. Cache-line aligned per counter to prevent false sharing.
+struct alignas(64) AlignedCounter {
+  std::atomic<u64> value{0};
+};
+AlignedCounter g_ever[kCountsN]{};
 
-void add(usize what, u64 n) { g_ever[what].fetch_add(n, kRelaxed); }
+void add(usize what, u64 n) { g_ever[what].value.fetch_add(n, kRelaxed); }
 
 // The objects by start; they do not overlap.
 ObjectIndex g_objects;
-std::atomic<bool> g_any{false};
+alignas(64) std::atomic<bool> g_any{false};
 // Write locks opened on objects so far, counted after the object's own count
 // (`opened`).
-std::atomic<u64> g_opened{0};
+alignas(64) std::atomic<u64> g_opened{0};
 
 usize saturating_end(usize from, usize len) noexcept { return len > kMax - from ? kMax : from + len; }
 
@@ -70,7 +73,7 @@ namespace detail {
 
 std::array<u64, kCountsN> counts() noexcept {
   std::array<u64, kCountsN> out{};
-  for (usize i = 0; i < kCountsN; ++i) out[i] = g_ever[i].load(kRelaxed);
+  for (usize i = 0; i < kCountsN; ++i) out[i] = g_ever[i].value.load(kRelaxed);
   return out;
 }
 
@@ -343,7 +346,7 @@ void reset() {
   }
   g_any.store(false, std::memory_order_release);
   g_opened.store(0, std::memory_order_release);
-  for (auto& v : g_ever) v.store(0, kRelaxed);
+  for (auto& v : g_ever) v.value.store(0, kRelaxed);
 }
 
 }  // namespace detail
@@ -351,7 +354,7 @@ void reset() {
 bool any() noexcept { return g_any.load(kRelaxed); }
 
 void registered_over(usize start, usize len) {
-  if (g_ever[kOverlaid].fetch_add(1, kRelaxed) == 0) {
+  if (g_ever[kOverlaid].value.fetch_add(1, kRelaxed) == 0) {
     log_text(Level::Warn, kModule,
              std::format("buffer objects: another buffer was registered over an object of the class, whose copy is not "
                          "its own (said once; counted) start={:#x} len={}",
