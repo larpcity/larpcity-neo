@@ -166,6 +166,7 @@ larp_library(larp_gpu
   src/gpu/primitive.cpp
   src/gpu/sampler.cpp
   src/gpu/frame.cpp
+  src/gpu/tableslots.cpp
   $<$<PLATFORM_ID:Windows>:src/gpu/object_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/dxgi_win.cpp>
   $<$<PLATFORM_ID:Windows>:src/gpu/root_win.cpp>
@@ -819,6 +820,7 @@ if(LARP_TESTS)
   # larp-gpu: the frame-presentation modules.
   target_sources(larp_unit PRIVATE tests/unit/gpu/mfg_test.cpp
     tests/unit/gpu/framewaits_test.cpp tests/unit/gpu/planes_test.cpp
+    tests/unit/gpu/tableslots_test.cpp
     tests/unit/gpu/overlay_test.cpp
     tests/unit/gpu/reflex_test.cpp
     tests/unit/gpu/ffx_test.cpp
