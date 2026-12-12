@@ -847,6 +847,8 @@ if(LARP_TESTS)
   target_sources(larp_unit PRIVATE tests/unit/hle/settings_exposure_test.cpp)
   # `larp zip-logs` on made folders.
   target_sources(larp_unit PRIVATE tests/unit/apps/ziplogs_test.cpp apps/larp/ziplogs.cpp)
+  # What agility.cpp reads from a D3D12Core.dll (not agility.cpp itself: it exports D3D12SDKVersion).
+  target_sources(larp_unit PRIVATE tests/unit/apps/agility_test.cpp apps/larp/agility_pe.cpp)
   # `larp nv-profile` on a driver of the test's own: none reaches nvapi64.dll.
   target_sources(larp_unit PRIVATE tests/unit/apps/nvprofile_test.cpp apps/larp/nvprofile.cpp)
   target_sources(larp_unit PRIVATE tests/unit/gpu/slotfree_test.cpp)
