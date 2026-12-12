@@ -1,6 +1,7 @@
 // The plugin hosts of the Rust source this program is built with (mods.h, `release_hosts`): the names
 // cmake/Mods.cmake read from that source's apps/larp/src/mods.rs into mod_hosts.inc, each as a
-// `std::string_view` and a comma. None for a source without such a list (the AMD line's).
+// `std::string_view` and a comma. The released list's for a source without such a list (the AMD line's, or
+// none: the C++ GPU layer).
 #include <string_view>
 
 #include "mods.h"
