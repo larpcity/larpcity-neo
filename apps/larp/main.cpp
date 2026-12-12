@@ -8,11 +8,14 @@
 // `nv-profile --mb` and `--remove` change the NVIDIA driver's profiles.
 #include <cstdio>
 #include <cstdlib>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include <fcntl.h>
+#include <io.h>
 #include <windows.h>
 
 #ifdef LARP_GPU_LAYER
@@ -105,6 +108,15 @@ int show_config() {
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
+  // Lines end in \n alone, as the Rust's println! and eprintln! write them: the C runtime's text mode would
+  // make each one \r\n in a file or pipe the output goes to (`larp inspect ... > imports.txt`, logs\play.log).
+  // A stream with no handle (started detached) has no descriptor, and _setmode would stop the program on it.
+  // In binary mode the C runtime writes wide output (wprintf, fwprintf, std::wcout and wcerr, _putws) to these
+  // streams as raw UTF-16, not converted: write UTF-8 through the narrow calls. Nothing outside the tests writes
+  // wide output to them.
+  for (std::FILE* stream : {stdout, stderr}) {
+    if (const int fd = _fileno(stream); fd >= 0) _setmode(fd, _O_BINARY);
+  }
   // The switch file beside the program, before anything reads a LARP_ variable (neo_switches.h).
   app::neo::read_switch_file();
   // The graphics mode (graphics_mode.h): `default`, which is unset too, does nothing.

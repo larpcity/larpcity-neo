@@ -2016,6 +2016,11 @@ if(LARP_TESTS)
     -DOUT=${PROJECT_BINARY_DIR}/game_dump_out.txt
     -DGOLDEN=${PROJECT_SOURCE_DIR}/tests/unit/game_dump_golden.txt
     -P ${PROJECT_SOURCE_DIR}/cmake/RefdiffGolden.cmake)
+  # larp.exe's own output, to a file as the Rust writes it: lines end in \n alone (cmake/LarpOutputLf.cmake).
+  if(TARGET larp)
+    add_test(NAME larp_output_lf COMMAND ${CMAKE_COMMAND} -DLARP=$<TARGET_FILE:larp>
+      -DOUT=${PROJECT_BINARY_DIR}/larp_output_lf -P ${PROJECT_SOURCE_DIR}/cmake/LarpOutputLf.cmake)
+  endif()
 endif()
 
 # The Rust GPU layer behind a C ABI for larp.exe (LARP_RUST_GPU, design/HYBRID.md).

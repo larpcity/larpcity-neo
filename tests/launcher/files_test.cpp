@@ -344,10 +344,12 @@ TEST(launcher_starts_the_program_with_the_plans_arguments_environment_and_folder
   CHECK(std::find(seen.begin(), seen.end(), "LARP_FRAME_RATE=40") != seen.end());
   for (const std::string& var : seen) CHECK(!var.starts_with("LARP_LOG=") && !same_text(var.substr(0, 8), "larp_hdr"));
 
-  // The folders were made, and the log has stdout first, then stderr; no second file is left.
+  // The folders were made, and the log has stdout first, then stderr; no second file is left. As launch.ps1
+  // leaves it: stdout's lines as the program wrote them, stderr's ending in \r\n (Add-Content).
   CHECK(is_folder(root / L"cache") && is_folder(root / L"data") && is_folder(root / L"logs"));
   const std::string log = test::get(root / L"logs" / L"play.log");
-  const std::string_view said = "stub: a line on stdout\r\nstub: a line on stderr\r\nlauncher: larp.exe exited 0x00000007 after ";
+  const std::string_view said =
+      "stub: a line on stdout\nstub: a line on stderr\r\nlauncher: larp.exe exited 0x00000007 after ";
   REQUIRE(log.starts_with(said));
   // The run's length in whole seconds: a stand-in ends within a few.
   const std::string_view rest = std::string_view(log).substr(said.size());
