@@ -635,6 +635,15 @@ TEST(ziplogs_the_controls_file_is_the_one_larp_reads) {
   const std::wstring missing = (root / "missing.ini").native();
   CHECK(zl::controls_file(missing, root, bin, nullptr) == root / "controls.ini");
   CHECK(zl::controls_file(L"  ", root, bin, nullptr) == root / "controls.ini");
+  // The folder of the title's settings.ini comes after them all, as in the
+  // game's loader: a file there is the one taken when no other place has one
+  // (upstream larp #3593).
+  const Path data = root / "user-data" / "7952987A";
+  put(data / "controls.ini", "e");
+  CHECK(zl::controls_file(std::nullopt, root, bin, nullptr, &data) == root / "controls.ini");
+  for (const Path& p : {root / "controls.ini", title / "controls.ini", bin / "controls.ini"}) fs::remove(p);
+  CHECK(zl::controls_file(std::nullopt, root, bin, nullptr, &data) == data / "controls.ini");
+  CHECK(zl::controls_file(std::nullopt, root, bin, &cwd, &data) == cwd / "controls.ini");
 }
 
 // Without `LARP_DATA_DIR` larp keeps its data in the user's folder
