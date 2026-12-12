@@ -239,7 +239,7 @@ Advice recommend(const Profile& pc, const Current& now) {
   if (pc.on_battery && *pc.on_battery)
     add(Where::Fix, "", "plug the laptop in", "on battery the card and the processor run slower");
   if (pc.vendor == Vendor::Nvidia && pc.shader_heap_mb && *pc.shader_heap_mb < 1024)
-    add(Where::Fix, "", "raise the driver's shader cache: larp nv-profile --mb 1024 (a regular build's larp.exe)",
+    add(Where::Fix, "", "raise the driver's shader cache: larp nv-profile --mb 2048",
         std::format("the driver's shader cache is {} MB: pipelines are loaded slowly or made again",
                     *pc.shader_heap_mb));
 

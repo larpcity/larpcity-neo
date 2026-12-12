@@ -18,6 +18,7 @@
 #include "larp/hle/settings.h"
 #include "start.h"
 #include "syscheck.h"
+#include "nvprofile.h"
 
 #pragma comment(lib, "dxgi.lib")
 #pragma comment(lib, "advapi32.lib")
@@ -224,7 +225,7 @@ std::optional<Path> options_folder() {
 
 }  // namespace
 
-Profile probe(const Path& game_dir) {
+Profile probe(const Path& game_dir, const nvprofile::HeapRead* known_heap) {
   Profile pc;
   probe_card(pc);
   probe_processor(pc);
@@ -232,6 +233,14 @@ Profile probe(const Path& game_dir) {
   pc.game_on_hdd = drive_seeks(game_dir);
   probe_display(pc);
   probe_windows(pc);
+  if (pc.vendor == Vendor::Nvidia) {
+    if (known_heap != nullptr) {
+      if (*known_heap) pc.shader_heap_mb = **known_heap ? ***known_heap : 512u;
+    } else if (const std::expected<nvprofile::Api, std::string> api = nvprofile::load_driver()) {
+      const nvprofile::HeapRead heap = nvprofile::query_heap_mb(*api, nvprofile::own_name());
+      if (heap) pc.shader_heap_mb = *heap ? **heap : 512u;
+    }
+  }
   return pc;
 }
 
@@ -253,14 +262,14 @@ Current current_run(bool series_s) {
   return now;
 }
 
-Report check(const Path& game_dir, const Current& now) {
+Report check(const Path& game_dir, const Current& now, const nvprofile::HeapRead* known_heap) {
   Report report;
   LARGE_INTEGER frequency{};
   LARGE_INTEGER began{};
   LARGE_INTEGER ended{};
   QueryPerformanceFrequency(&frequency);
   QueryPerformanceCounter(&began);
-  report.pc = probe(game_dir);
+  report.pc = probe(game_dir, known_heap);
   QueryPerformanceCounter(&ended);
   const double ticks = static_cast<double>(ended.QuadPart - began.QuadPart);
   report.probe_ms = frequency.QuadPart > 0 ? ticks * 1000.0 / static_cast<double>(frequency.QuadPart) : 0.0;
@@ -269,9 +278,9 @@ Report check(const Path& game_dir, const Current& now) {
   return report;
 }
 
-void run(const Path& title_exe, bool series_s) {
+void run(const Path& title_exe, bool series_s, const nvprofile::HeapRead* known_heap) {
   const Report report =
-      check(title_exe.has_parent_path() ? title_exe.parent_path() : Path("."), current_run(series_s));
+      check(title_exe.has_parent_path() ? title_exe.parent_path() : Path("."), current_run(series_s), known_heap);
   const Profile& pc = report.pc;
   const Current& now = report.now;
   const Advice& advice = report.advice;

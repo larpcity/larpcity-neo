@@ -184,7 +184,7 @@ int wmain(int argc, wchar_t** argv) {
       // chose in place; the alias ends with them.
       if (host) app::mods::load_all(std::move(*host), app::mods::rust_layer(), app::mods::release_hosts());
       host.reset();
-      code = app::run(run);
+      code = app::run(run, &heap);
       break;
     }
   }

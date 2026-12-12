@@ -2,11 +2,12 @@
 #pragma once
 
 #include "cli.h"
+#include "nvprofile.h"
 
 namespace larp::app {
 
 // Prepares, maps and binds the title executable; with `execute`, runs it and
 // waits for it. The process's exit code.
-int run(const RunArgs& args);
+int run(const RunArgs& args, const nvprofile::HeapRead* known_heap = nullptr);
 
 }  // namespace larp::app

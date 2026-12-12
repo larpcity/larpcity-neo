@@ -295,4 +295,20 @@ TEST(syscheck_asks_this_pc_quickly_and_without_failing) {
   CHECK(report.pc.card == pc.card && report.pc.vram_mb == pc.vram_mb && report.now.mode == Mode::Lowest);
   CHECK(report.advice.mode == syscheck::recommend(report.pc, chosen).mode);
   CHECK(item_of(report.advice, "graphics_mode") == nullptr && report.probe_ms >= 0.0);
+  // Shader-heap advice points directly to `larp nv-profile --mb 2048` (no regular-build note).
+  Profile nv_low = pc_with("NVIDIA GeForce RTX 5080", Vendor::Nvidia, 16384);
+  nv_low.shader_heap_mb = 512;
+  const auto* const heap_fix = fix_with(syscheck::recommend(nv_low, Current{}), "larp nv-profile --mb 2048");
+  REQUIRE(heap_fix != nullptr);
+  CHECK(heap_fix->value.find("regular build") == std::string::npos);
+  // Passing known_heap reuses the startup read without opening another DRS session.
+  const larp::app::nvprofile::HeapRead heap_default = std::optional<u32>{};
+  const Profile pc_def = syscheck::probe(std::filesystem::temp_directory_path(), &heap_default);
+  if (pc_def.vendor == Vendor::Nvidia) CHECK(pc_def.shader_heap_mb == 512u);
+  const larp::app::nvprofile::HeapRead heap_2048 = std::optional<u32>{2048u};
+  const Profile pc_2048 = syscheck::probe(std::filesystem::temp_directory_path(), &heap_2048);
+  if (pc_2048.vendor == Vendor::Nvidia) CHECK(pc_2048.shader_heap_mb == 2048u);
+  const larp::app::nvprofile::HeapRead heap_none = std::nullopt;
+  const Profile pc_none = syscheck::probe(std::filesystem::temp_directory_path(), &heap_none);
+  CHECK(!pc_none.shader_heap_mb.has_value());
 }

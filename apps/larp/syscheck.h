@@ -18,6 +18,8 @@
 
 #include <map>
 #include <optional>
+
+#include "nvprofile.h"
 #include <string>
 #include <string_view>
 #include <vector>
@@ -46,7 +48,7 @@ struct Profile {
   std::optional<u64> budget_mb;  // what Windows lets this process use of it now
   std::string driver;            // the user-mode driver's version, as 32.0.15.6094
   u32 cards = 0;                 // the hardware adapters DXGI lists
-  std::optional<u32> shader_heap_mb;  // NVIDIA's shader cache size of the profile (not read by this build yet)
+  std::optional<u32> shader_heap_mb;  // NVIDIA's shader cache size of the profile (512 when driver default)
   std::optional<bool> on_battery;
   // The processor.
   std::string cpu;
@@ -118,7 +120,8 @@ struct Advice {
 [[nodiscard]] std::string file_text(const Profile& pc, const Current& now, const Advice& advice);
 
 // Asks Windows. `game_dir`: the game's folder, for its drive. No output.
-[[nodiscard]] Profile probe(const Path& game_dir);
+// `known_heap`: the startup `nvprofile::read_at_start` result when already queried (avoids a second DRS session).
+[[nodiscard]] Profile probe(const Path& game_dir, const nvprofile::HeapRead* known_heap = nullptr);
 // The choices of this process: the graphics mode and the variables of the environment, and the settings
 // hle::settings::load read (none before it). No output. Another program fills a Current itself, from
 // options.ini and settings.ini as it reads them.
@@ -130,9 +133,9 @@ struct Report {
   Advice advice;
   double probe_ms = 0.0;  // what asking Windows took
 };
-[[nodiscard]] Report check(const Path& game_dir, const Current& now);
+[[nodiscard]] Report check(const Path& game_dir, const Current& now, const nvprofile::HeapRead* known_heap = nullptr);
 // The whole check, after hle::settings::load. `title_exe`: the title's program (its folder is the
 // game's); `series_s`: the console this run is.
-void run(const Path& title_exe, bool series_s);
+void run(const Path& title_exe, bool series_s, const nvprofile::HeapRead* known_heap = nullptr);
 
 }  // namespace larp::app::syscheck

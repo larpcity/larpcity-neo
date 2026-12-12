@@ -259,7 +259,7 @@ std::optional<std::string> deflate_self_test() {
 
 }  // namespace
 
-int run(const RunArgs& args) {
+int run(const RunArgs& args, const nvprofile::HeapRead* known_heap) {
   const Path exe = Path(std::u8string(args.exe.begin(), args.exe.end()));
   const auto failed = [](std::string_view what) {
     log_flush();
@@ -452,7 +452,7 @@ int run(const RunArgs& args) {
   // What the graphics mode set of it (graphics_mode.h), and what is recommended for this PC (syscheck.h):
   // said and written beside options.ini, never applied.
   gfxmode::report();
-  syscheck::run(exe, console == ConsoleArg::SeriesS);
+  syscheck::run(exe, console == ConsoleArg::SeriesS, known_heap);
   title_hooks::set_settings_calls({.output_size = &hle::settings::output_size,
                                    .live = &hle::settings::live,
                                    .lod_scale_at = &hle::settings::lod_scale_at,
