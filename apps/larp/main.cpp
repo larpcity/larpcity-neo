@@ -124,9 +124,6 @@ int wmain(int argc, wchar_t** argv) {
   }
   if (cli->lang && *cli->lang != "en" && *cli->lang != "auto")
     LARP_LOG(Warn, "larp", "--lang: this build has the English texts only", log_arg("lang", std::string_view(*cli->lang)));
-  // This program's file name, taken before a mod alias can stand in for it
-  // (nvprofile.rs `own_name`).
-  const std::string own = app::nvprofile::own_name();
   int code = 0;
   switch (cli->command) {
     case app::Command::Help:
@@ -157,6 +154,9 @@ int wmain(int argc, wchar_t** argv) {
       // As main.rs: the mod alias first, then the driver's shader heap, and
       // after the menu's choices the advisor's check and the mods.
       app::RunArgs run = cli->run;
+      // This program's path, taken before the mod alias can stand in for it
+      // (nvprofile.rs `own_path`, larp #4313).
+      const std::expected<std::string, std::string> own = app::nvprofile::own_path();
       // The mod alias, before anything that can load a mod: a proxy or mod
       // reads the process' name once, in its `DllMain`, so LARP_HOST_NAME
       // (host_name.h) has to be in place by then, or a patch gated on that
@@ -169,7 +169,7 @@ int wmain(int argc, wchar_t** argv) {
       // As main.rs: the driver's shader heap for this program, read (never
       // set) and said in the log; device-removed reports need it. (Of the
       // advisor only this check is here, not its look at the memory's speed.)
-      const app::nvprofile::HeapRead heap = app::nvprofile::read_at_start(own);
+      const app::nvprofile::StartHeap heap = app::nvprofile::read_at_start(own);
       // The start options chosen in the settings menu, where the environment
       // and the command line leave them.
       const auto [stream, card] = app::start::menu_choices(

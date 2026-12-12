@@ -124,7 +124,7 @@ std::string_view usage() noexcept {
          "            larp nv-profile [--mb <MB>] [--remove] [--exe <EXE>]...\n"
          "              --mb <MB>    Set the shader heap to 1024 or 2048 MiB (requires Administrator)\n"
          "              --remove     Remove the \"Larp (shader heap)\" profile (requires Administrator)\n"
-         "              --exe <EXE>  Extra executable names to include alongside larp.exe\n"
+         "              --exe <EXE>  Extra executables to check by name or full path; --mb installs by basename\n"
          "  inspect   Summarise one PE image: headers, sections, imports, TLS, build id\n"
          "            larp inspect <FILE> [--imports] [--exports]\n"
          "              --imports  List every imported function\n"

@@ -91,22 +91,31 @@ class Drs {
     return fail(std::format("NvAPI_DRS_FindProfileByName failed ({})", code));
   }
 
+  // The application the driver matches for `exe` (a key as lookup_name
+  // gives it, or a bare name), with the profile it is in; none when none.
+  std::expected<std::optional<MatchedApp>, std::string> application(std::string_view exe) {
+    const auto wide = std::make_unique<Text>();
+    unicode(exe, wide->units);
+    Handle handle = nullptr;
+    const auto app = zeroed<Application>();
+    const i32 code = api_.find_application(session_, wide->units, &handle, app.get());
+    if (code == kExecutableNotFound) return std::optional<MatchedApp>();
+    if (code != kOk) return fail(std::format("NvAPI_DRS_FindApplicationByName({}) failed ({})", exe, code));
+    return std::optional<MatchedApp>(MatchedApp{handle, from_unicode(app->app_name)});
+  }
+
   struct Found {
     Handle profile;
     std::string name;
   };
   // The profile `exe` is in, with its name; none when it is in none.
   std::expected<std::optional<Found>, std::string> profile_of(std::string_view exe) {
-    const auto wide = std::make_unique<Text>();
-    unicode(exe, wide->units);
-    Handle handle = nullptr;
-    const auto app = zeroed<Application>();
-    const i32 code = api_.find_application(session_, wide->units, &handle, app.get());
-    if (code == kExecutableNotFound) return std::optional<Found>();
-    if (code != kOk) return fail(std::format("NvAPI_DRS_FindApplicationByName({}) failed ({})", exe, code));
-    auto name = profile_name(handle);
+    const auto app = application(exe);
+    if (!app) return fail(app.error());
+    if (!*app) return std::optional<Found>();
+    auto name = profile_name((*app)->profile);
     if (!name) return fail(std::move(name.error()));
-    return std::optional<Found>(Found{handle, std::move(*name)});
+    return std::optional<Found>(Found{(*app)->profile, std::move(*name)});
   }
 
   std::expected<std::string, std::string> profile_name(Handle profile) {
@@ -177,6 +186,42 @@ std::string describe(std::optional<u32> bytes) {
   return std::format("{} MiB (0x{:08X})", *bytes >> 20, *bytes);
 }
 
+// The heap of the profile `exe` matches, said on `out` under `label` (by
+// default the bare name when that is in the same profile, which `--mb` can
+// then be checked by, else the key), and on `warn` when the bare name is in
+// another profile (nvprofile.rs `report_heap`). The size in MiB, and whether
+// the profiles were the same.
+std::expected<std::pair<std::optional<u32>, bool>, std::string> report_heap(Drs& drs, std::string_view exe,
+                                                                          std::optional<std::string_view> label,
+                                                                          std::string& out, std::string& warn) {
+  const auto matched = effective_application(exe, [&drs](std::string_view key) { return drs.application(key); });
+  if (!matched) return fail(matched.error());
+  const auto& [app, same_profile] = *matched;
+  std::string_view shown = exe;
+  if (label) {
+    shown = *label;
+  } else if (same_profile) {
+    if (const usize slash = exe.rfind('\\'); slash != std::string_view::npos) shown = exe.substr(slash + 1);
+  }
+  std::optional<u32> bytes;
+  if (app) {
+    const auto name = drs.profile_name(app->profile);
+    if (!name) return fail(name.error());
+    const auto heap = drs.heap(app->profile);
+    if (!heap) return fail(heap.error());
+    bytes = *heap;
+    out += std::format("{}: profile \"{}\", matched application \"{}\" (lookup \"{}\"), shader heap {}\n", shown, *name,
+                       app->name, exe, describe(bytes));
+  } else {
+    out += std::format("{}: in no profile, shader heap not set (the driver's 512 MiB); lookup \"{}\"\n", shown, exe);
+  }
+  if (!same_profile)
+    warn += std::format("{}: the basename lookup did not identify the same profile. `nv-profile --mb` uses basenames; "
+                        "check the application's path in NVIDIA Profile Inspector instead.\n",
+                        shown);
+  return std::pair(bytes ? std::optional<u32>(*bytes >> 20) : std::nullopt, same_profile);
+}
+
 }  // namespace
 
 std::string write_failed(std::string_view call, i32 code) {
@@ -221,19 +266,110 @@ std::string own_name() {
   return out;
 }
 
-std::expected<void, std::string> status(const Api& api, std::span<const std::string> exes, std::string& out) {
+std::expected<std::string, std::string> lookup_name(std::string_view exe) {
+  std::string name(exe);
+  std::replace(name.begin(), name.end(), '/', '\\');
+  const auto is_letter = [](char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'); };
+  // A drive, `X:`, at `at`, that ends there or before a separator.
+  const auto drive_at = [&](usize at) {
+    return name.size() >= at + 2 && is_letter(name[at]) && name[at + 1] == ':' &&
+           (name.size() == at + 2 || name[at + 2] == '\\');
+  };
+  if (name.starts_with("\\\\?\\")) {
+    // Without the prefix, Windows trims a trailing dot or space of each part:
+    // the name asked for would be another one.
+    usize begin = 0;
+    while (begin <= name.size()) {
+      const usize end = std::min(name.find('\\', begin), name.size());
+      if (end > begin && (name[end - 1] == '.' || name[end - 1] == ' '))
+        return fail("stripping the verbatim path prefix would change the executable name");
+      begin = end + 1;
+    }
+    if (drive_at(4)) {
+      name.erase(0, 4);
+    } else if (name.compare(4, 4, "UNC\\") == 0) {
+      name.replace(0, 8, "\\\\");
+    } else {
+      return fail("not a DOS or UNC executable path");
+    }
+  } else if (name.starts_with("\\\\.\\")) {
+    return fail("not a DOS or UNC executable path");
+  } else if (name.starts_with("\\\\")) {
+    // A UNC path needs its server and its share: `\\`, `\\server` and
+    // `\\server\` are no more than a root, as the Rust's Path reads them.
+    const usize share = name.find('\\', 2);
+    if (share == 2 || share == std::string::npos || share + 1 == name.size() || name[share + 1] == '\\')
+      return fail("use a full executable path or a bare executable name");
+  } else if (name.size() > 2 && drive_at(0)) {
+    // A drive's path from its root (`C:` alone is relative): as it is.
+  } else if (name.empty() || name == "." || name == ".." || name.find_first_of("\\:") != std::string::npos) {
+    return fail("use a full executable path or a bare executable name");
+  } else if (name.size() < 4 || !equals_ignore_ascii_case(std::string_view(name).substr(name.size() - 4), ".exe")) {
+    name += ".exe";
+  }
+  if (name.find('\0') != std::string::npos)
+    return fail(std::format("executable name does not fit the driver's {}-unit NUL-terminated string", kUnicodeLen));
+  const int units = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, name.data(), static_cast<int>(name.size()),
+                                        nullptr, 0);
+  if (units <= 0) return fail("executable name is not valid UTF-8");
+  if (static_cast<usize>(units) >= kUnicodeLen)
+    return fail(std::format("executable name does not fit the driver's {}-unit NUL-terminated string", kUnicodeLen));
+  return name;
+}
+
+std::expected<std::string, std::string> own_path() {
+  std::wstring exe(32768, L'\0');
+  const DWORD n = GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size()));
+  if (n == 0 || n >= exe.size()) return fail("this program's path cannot be told");
+  const int len = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, exe.data(), static_cast<int>(n), nullptr, 0,
+                                      nullptr, nullptr);
+  if (len <= 0) return fail("executable path is not valid Unicode");
+  std::string out(static_cast<usize>(len), '\0');
+  WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, exe.data(), static_cast<int>(n), out.data(), len, nullptr,
+                      nullptr);
+  return lookup_name(out);
+}
+
+std::expected<std::vector<std::string>, std::string> status_names(std::string_view own,
+                                                                  std::span<const std::string> extra) {
+  std::vector<std::string> names;
+  auto first = lookup_name(own);
+  if (!first) return fail(std::move(first.error()));
+  names.push_back(std::move(*first));
+  for (const std::string& exe : extra) {
+    auto name = lookup_name(exe);
+    if (!name) return fail(std::move(name.error()));
+    if (std::none_of(names.begin(), names.end(),
+                     [&](const std::string& have) { return equals_ignore_ascii_case(have, *name); }))
+      names.push_back(std::move(*name));
+  }
+  return names;
+}
+
+std::expected<std::pair<std::optional<MatchedApp>, bool>, std::string> effective_application(std::string_view exe,
+                                                                                             const FindApp& find) {
+  auto effective = find(exe);
+  if (!effective) return fail(std::move(effective.error()));
+  bool same_profile = true;
+  if (const usize slash = exe.rfind('\\'); slash != std::string_view::npos) {
+    // What `--mb` writes. A failed search of it does not replace the path's match.
+    const auto other = find(exe.substr(slash + 1));
+    const auto profile = [](const std::optional<MatchedApp>& app) {
+      return app ? std::optional<Handle>(app->profile) : std::nullopt;
+    };
+    same_profile = other.has_value() && profile(*other) == profile(*effective);
+  }
+  return std::pair(std::move(*effective), same_profile);
+}
+
+std::expected<void, std::string> status(const Api& api, std::string_view own, std::span<const std::string> extra,
+                                        std::string& out, std::string& warn) {
+  const auto names = status_names(own, extra);
+  if (!names) return fail(names.error());
   Drs drs(api);
   if (auto ok = drs.open(); !ok) return ok;
-  for (const std::string& exe : exes) {
-    const auto found = drs.profile_of(exe);
-    if (!found) return fail(found.error());
-    if (!*found) {
-      out += std::format("{}: in no profile, shader heap not set (the driver's 512 MiB)\n", exe);
-      continue;
-    }
-    const auto heap = drs.heap((*found)->profile);
-    if (!heap) return fail(heap.error());
-    out += std::format("{}: profile \"{}\", shader heap {}\n", exe, (*found)->name, describe(*heap));
+  for (const std::string& exe : *names) {
+    if (const auto read = report_heap(drs, exe, std::nullopt, out, warn); !read) return fail(read.error());
   }
   return {};
 }
@@ -330,21 +466,24 @@ std::expected<Api, std::string> load_driver() {
   return api;
 }
 
-HeapRead query_heap_mb(const Api& api, std::string_view exe) {
+StartHeap startup_heap(const Api& api, const std::expected<std::string, std::string>& own, std::string& out,
+                       std::string& warn) {
   Drs drs(api);
-  if (!drs.open()) return std::nullopt;
-  const auto found = drs.profile_of(exe);
-  if (!found) return std::nullopt;
-  if (!*found) return std::optional<u32>();
-  const auto bytes = drs.heap((*found)->profile);
-  if (!bytes) return std::nullopt;
-  if (!*bytes) return std::optional<u32>();
-  return std::optional<u32>(**bytes >> 20);
+  if (!drs.open()) return {};
+  const auto read = own ? report_heap(drs, *own, "nvidia         effective application", out, warn)
+                        : std::expected<std::pair<std::optional<u32>, bool>, std::string>(std::unexpected(own.error()));
+  if (!read) {
+    warn += std::format("nvidia         effective shader heap unknown: {}\n", read.error());
+    return {};
+  }
+  return StartHeap{HeapRead(read->first), read->second};
 }
 
 std::optional<std::string> heap_line(HeapRead read) {
   if (!read) return std::nullopt;
-  if (!*read) return std::string("shader heap: 512 MiB, the driver's default (`larp nv-profile` raises it)");
+  // Not "`larp nv-profile` raises it": where the path's profile is not the
+  // bare name's, `--mb` does not change this one.
+  if (!*read) return std::string("shader heap: 512 MiB, the driver's default");
   return std::format("shader heap: {} MiB, from the driver profile", **read);
 }
 
@@ -361,37 +500,49 @@ std::string heap_advice(HeapRead read, std::optional<std::string_view> no_adviso
          "[advisor] Fix once from an Administrator PowerShell: larp.exe nv-profile --mb 2048\n";
 }
 
-HeapRead read_at_start(std::string_view own) {
+StartHeap read_at_start(const std::expected<std::string, std::string>& own) {
   const std::expected<Api, std::string> api = load_driver();
-  const HeapRead read = api ? query_heap_mb(*api, own) : std::nullopt;
-  if (const std::optional<std::string> line = heap_line(read)) {
-    std::printf("nvidia         %s\n", line->c_str());
-    std::fflush(stdout);
-  }
-  return read;
+  std::string out, warn;
+  const StartHeap heap = api ? startup_heap(*api, own, out, warn) : StartHeap{};
+  std::fputs(out.c_str(), stdout);
+  if (const std::optional<std::string> line = heap_line(heap.read)) std::printf("nvidia         %s\n", line->c_str());
+  std::fflush(stdout);
+  std::fputs(warn.c_str(), stderr);
+  return heap;
 }
 
-void advise_at_start(HeapRead read) {
+std::string heap_advice(const StartHeap& heap, std::optional<std::string_view> no_advisor) {
+  // Only where `--mb`, which writes the bare name, changes the heap that applies.
+  return heap_advice(heap.same_profile ? heap.read : std::nullopt, no_advisor);
+}
+
+void advise_at_start(const StartHeap& heap) {
   char value[16] = {};
   const DWORD n = GetEnvironmentVariableA("LARP_NO_ADVISOR", value, sizeof value);
   // A longer value is not `1`.
   const std::string advice =
-      heap_advice(read, n == 0 ? std::nullopt
+      heap_advice(heap, n == 0 ? std::nullopt
                                : std::optional<std::string_view>(n < sizeof value ? std::string_view(value, n) : "long"));
   std::fputs(advice.c_str(), stderr);
 }
 
 int run(const NvProfileArgs& args) {
-  const std::string own = own_name();
-  const std::vector<std::string> names = exe_names(own, args.exes);
   const std::expected<Api, std::string> api = load_driver();
-  std::string out;
+  std::string out, warn;
   std::expected<void, std::string> done;
-  if (!api) done = fail(api.error());
-  else if (args.remove) done = remove(*api, out);
-  else if (args.mb) done = install(*api, *args.mb, names, out);
-  else done = status(*api, names, out);
+  if (!api) {
+    done = fail(api.error());
+  } else if (args.remove) {
+    done = remove(*api, out);
+  } else if (args.mb) {
+    // Written by bare name, as before: the driver's profiles name applications so.
+    done = install(*api, *args.mb, exe_names(own_name(), args.exes), out);
+  } else {
+    const auto own = own_path();
+    done = own ? status(*api, *own, args.exes, out, warn) : fail(own.error());
+  }
   std::fputs(out.c_str(), stdout);
+  std::fputs(warn.c_str(), stderr);
   if (!done) {
     std::fprintf(stderr, "Error: %s\n", done.error().c_str());
     return 1;
