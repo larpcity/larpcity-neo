@@ -100,6 +100,8 @@ ctest --test-dir ..\larpcity-neo-build\msvc-release --output-on-failure
 
 `larp_unit` (the unit tests) and the `refdiff_*` tests compare the C++ ports with outputs recorded from the Rust code; they need no game files and no GPU except the few that create a D3D12 device.
 
+Set `LARP_NEO_PERF_LOWS=0` before starting Neo to hide the F9 frame-time graph, interval and low-frame rows. FPS and resource statistics remain visible.
+
 ## Reporting a problem
 
 Open an issue **in this repository**: [larpcity/larpcity-neo/issues](https://github.com/larpcity/larpcity-neo/issues). Please do not report Neo problems in the larp repository: the people there support the regular builds and cannot tell what Neo did differently.
