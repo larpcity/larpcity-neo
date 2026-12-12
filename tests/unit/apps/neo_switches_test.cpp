@@ -59,6 +59,21 @@ TEST(neo_switch_file_takes_larp_variables_only) {
   REQUIRE((neo::switch_lines("# nothing\n\n").empty()));
 }
 
+TEST(neo_switch_file_values_are_utf8) {
+  // A folder with an accent and one in Cyrillic, as the file (UTF-8) holds them.
+  const auto lines = neo::switch_lines(
+      "LARP_GAME_DIR=D:\\Jeux\\Caf\xC3\xA9\n"
+      "LARP_CACHE_DIR=D:\\\xD0\x98\xD0\xB3\xD1\x80\xD1\x8B\n");
+  REQUIRE((lines.size() == 2));
+  CHECK(neo::utf16_of(lines[0].second) == L"D:\\Jeux\\Caf\u00E9");
+  CHECK(neo::utf16_of(lines[1].second) == L"D:\\\u0418\u0433\u0440\u044B");
+  // Outside the basic plane: a surrogate pair.
+  CHECK(neo::utf16_of("\xF0\x9F\x8E\xAE") == L"\U0001F3AE");
+  CHECK(neo::utf16_of("LARP_LOG") == L"LARP_LOG" && neo::utf16_of("").empty());
+  // Not UTF-8 (Windows-1252's e acute alone): Latin-1, one character per byte.
+  CHECK(neo::utf16_of("Caf\xE9") == L"Caf\u00E9");
+}
+
 TEST(neo_card_budget_switch_is_a_number_of_megabytes) {
   REQUIRE((!neo::card_budget_of(std::nullopt, 100000)));
   REQUIRE((neo::card_budget_of("6749", 100000) == 6749u));

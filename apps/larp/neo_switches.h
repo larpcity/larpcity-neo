@@ -53,6 +53,10 @@ inline constexpr std::wstring_view kSwitchFile = L"neo-switches.txt";
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> switch_lines(std::string_view text,
                                                                             std::vector<std::string>* bad = nullptr);
 
+// A name or value of the file as the environment takes it: UTF-8 made UTF-16. Text that is not UTF-8
+// (a file saved in the ANSI code page) is read as Latin-1, one character per byte.
+[[nodiscard]] std::wstring utf16_of(std::string_view text);
+
 // Reads the switch file beside the program and sets each variable the environment does not set. Call
 // first in `main`. What it did is said by `start_switches`, once the log is set up.
 void read_switch_file();

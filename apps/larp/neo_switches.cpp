@@ -72,7 +72,7 @@ std::optional<u64> number(std::string_view v) {
   return n;
 }
 
-std::wstring wide(std::string_view v) { return std::wstring(v.begin(), v.end()); }
+std::wstring wide(std::string_view v) { return utf16_of(v); }
 
 std::optional<std::string> process_env(std::string_view var) {
   const wchar_t* const value = _wgetenv(wide(var).c_str());
@@ -109,6 +109,21 @@ Machine this_machine() {
 }  // namespace
 
 std::span<const Switch> switches() noexcept { return kSwitches; }
+
+std::wstring utf16_of(std::string_view text) {
+  if (text.empty()) return {};
+  const int size = static_cast<int>(text.size());
+  const int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), size, nullptr, 0);
+  // Not UTF-8 (a file saved in the ANSI code page): each byte is the character of its number (Latin-1).
+  if (n <= 0) {
+    std::wstring out;
+    for (const char c : text) out.push_back(static_cast<wchar_t>(static_cast<unsigned char>(c)));
+    return out;
+  }
+  std::wstring out(static_cast<usize>(n), L'\0');
+  MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.data(), size, out.data(), n);
+  return out;
+}
 
 std::vector<std::pair<std::string, std::string>> switch_lines(std::string_view text, std::vector<std::string>* bad) {
   std::vector<std::pair<std::string, std::string>> out;
