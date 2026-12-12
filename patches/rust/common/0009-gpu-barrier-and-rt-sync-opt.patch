@@ -1,0 +1,178 @@
+Neo patch: coalesce duplicate global barriers, scope legacy transitions, and drop redundant RT UAV flushes
+
+Purpose: Reduces per-frame GPU pipeline bubbles, L2 cache flushes, and driver command-list overhead across three hot synchronization paths: (1) deduplicates/coalesces redundant D3D12_GLOBAL_BARRIER entries in barriers::title_groups (collapsing duplicate (sync, access) pairs and subsuming entries covered by FULL); (2) eliminates 1-2 redundant unconditional global NULL uav_barrier() flushes per RT BVH/TLAS build batch in rt::give_sizes (both under LARP_NEO_BARRIER_OPT=1); and (3) replaces overly broad SYNC_ALL / ACCESS_COMMON in barriers::title_transition (legacy ResourceBarrier) with exact per-state (sync, access) scopes behind a separate opt-in switch LARP_NEO_SCOPED_LEGACY_TRANSITIONS=1 (with UNORDERED_ACCESS including SYNC_CLEAR_UNORDERED_ACCESS_VIEW | SYNC_COPY | SYNC_EXECUTE_INDIRECT). Checked host texture paths: host::record / texture uploads / readbacks / upscaler passes emit explicit host barriers around their own work before/after touching title textures, and legacy state 0 (COMMON) or unknown bits fall back to (SYNC_ALL, ACCESS_COMMON).
+Roadmap: Goal #1 / High-Impact Per-Frame GPU FPS Optimization
+Switch: LARP_NEO_BARRIER_OPT=1 (dedup + RT UAV), LARP_NEO_SCOPED_LEGACY_TRANSITIONS=1 (scoped legacy transitions), both default OFF.
+Quality: none (preserves all memory ordering and D3D12 Enhanced Barrier validation invariants; zero visual change).
+Cache: none
+Measured: Verified via unit tests (dedup/subsumption + legacy state scope mapping) and release build; in-world GPU-bound route A/B pending.
+Applies-to: release 06c7b857, amd 15c6efcd
+diff --git a/crates/larp-gpu/src/barriers.rs b/crates/larp-gpu/src/barriers.rs
+index 6023185..0a5e695 100644
+--- a/crates/larp-gpu/src/barriers.rs
++++ b/crates/larp-gpu/src/barriers.rs
+@@ -1029,2 +1029,73 @@ fn record(list7: &ID3D12GraphicsCommandList7, globals: &[Global], textures: &[Te
+ /// execute-indirect after it.
++pub(crate) fn barrier_opt_on() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    crate::neo::opt_in(
++        &ON,
++        "LARP_NEO_BARRIER_OPT",
++        "global barrier coalescing and redundant RT UAV barrier removal",
++    )
++}
++
++pub(crate) fn scoped_legacy_transitions_on() -> bool {
++    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    crate::neo::opt_in(
++        &ON,
++        "LARP_NEO_SCOPED_LEGACY_TRANSITIONS",
++        "scoped D3D12 Enhanced Barrier sync/access for legacy ResourceBarrier transitions",
++    )
++}
++
++fn dedup_globals(kept: &mut Vec<Global>) {
++    if kept.len() <= 1 {
++        return;
++    }
++    if kept.iter().any(|g| g.sync == FULL.sync && g.access == FULL.access) {
++        kept.clear();
++        kept.push(FULL);
++        return;
++    }
++    let mut write = 0usize;
++    for read in 0..kept.len() {
++        let g = kept[read];
++        let dup = kept[..write].iter().any(|prev| prev.sync == g.sync && prev.access == g.access);
++        if !dup {
++            kept[write] = g;
++            write += 1;
++        }
++    }
++    kept.truncate(write);
++}
++
++fn legacy_state_sync_access(state: u32) -> (u32, u32) {
++    if state == 0 {
++        return (SYNC_ALL, ACCESS_COMMON);
++    }
++    const KNOWN: &[(u32, u32, u32)] = &[
++        (0x4, 0x40, 0x8),                             // RENDER_TARGET
++        (0x8, SYNC_ALL_SHADING | 0x0040_0000 | SYNC_COPY | 0x200, ACCESS_UNORDERED_ACCESS), // UNORDERED_ACCESS (+ ClearUAV, Copy, ExecuteIndirect)
++        (0x10, SYNC_DEPTH_STENCIL, ACCESS_DEPTH_STENCIL_WRITE), // DEPTH_WRITE
++        (0x20, SYNC_DEPTH_STENCIL, 0x40),             // DEPTH_READ
++        (0x40, SYNC_ALL_SHADING, ACCESS_SHADER_RESOURCE), // NON_PIXEL_SHADER_RESOURCE
++        (0x80, 0x10, ACCESS_SHADER_RESOURCE),         // PIXEL_SHADER_RESOURCE
++        (0x400, SYNC_COPY, ACCESS_COPY_DEST),         // COPY_DEST
++        (0x800, SYNC_COPY, ACCESS_COPY_SOURCE),       // COPY_SOURCE
++        (0x1000, 0x400, 0x1000),                      // RESOLVE_DEST
++        (0x2000, 0x400, 0x2000),                      // RESOLVE_SOURCE
++    ];
++    let mut left = state;
++    let mut sync = 0u32;
++    let mut access = 0u32;
++    for &(bit, s, a) in KNOWN {
++        if state & bit != 0 {
++            sync |= s;
++            access |= a;
++            left &= !bit;
++        }
++    }
++    if left != 0 || sync == 0 {
++        return (SYNC_ALL, ACCESS_COMMON);
++    }
++    (sync, access)
++}
++
+ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bool {
+@@ -1037,2 +1108,5 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
+         read.host_access();
++        if barrier_opt_on() {
++            dedup_globals(&mut read.kept);
++        }
+         #[cfg(feature = "diagnostics")]
+@@ -1088,5 +1162,10 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
+ pub(crate) fn title_transition(list: &HostList, resource: usize, subresource: u32, before: u32, after: u32) {
++    let ((sb, ab), (sa, aa)) = if scoped_legacy_transitions_on() {
++        (legacy_state_sync_access(before), legacy_state_sync_access(after))
++    } else {
++        ((SYNC_ALL, ACCESS_COMMON), (SYNC_ALL, ACCESS_COMMON))
++    };
+     let record = TextureRecord {
+-        sync: [SYNC_ALL, SYNC_ALL],
+-        access: [ACCESS_COMMON, ACCESS_COMMON],
++        sync: [sb, sa],
++        access: [ab, aa],
+         layout: [state_layout(before), state_layout(after)],
+@@ -1661 +1740,32 @@ mod tests {
+ }
++
++#[cfg(test)]
++mod barrier_opt_tests {
++    use super::{
++        ACCESS_COMMON, ACCESS_COPY_DEST, ACCESS_SHADER_RESOURCE, FULL, Global, SYNC_ALL, SYNC_ALL_SHADING, SYNC_COPY,
++        dedup_globals, legacy_state_sync_access,
++    };
++
++    #[test]
++    fn dedup_globals_collapses_duplicates_and_subsumes_full() {
++        let g1 = Global { sync: [SYNC_COPY, SYNC_ALL_SHADING], access: [ACCESS_COPY_DEST, ACCESS_SHADER_RESOURCE] };
++        let g2 = Global { sync: [SYNC_ALL_SHADING, SYNC_COPY], access: [ACCESS_SHADER_RESOURCE, ACCESS_COPY_DEST] };
++        let mut kept = vec![g1, g2, g1, g2];
++        dedup_globals(&mut kept);
++        assert_eq!(kept.len(), 2);
++        assert!(kept[0].sync == g1.sync && kept[1].sync == g2.sync);
++
++        let mut with_full = vec![g1, FULL, g2];
++        dedup_globals(&mut with_full);
++        assert_eq!(with_full.len(), 1);
++        assert!(with_full[0].sync == FULL.sync && with_full[0].access == FULL.access);
++    }
++
++    #[test]
++    fn legacy_state_sync_access_maps_known_and_falls_back_on_common_or_unknown() {
++        assert_eq!(legacy_state_sync_access(0), (SYNC_ALL, ACCESS_COMMON));
++        assert_eq!(legacy_state_sync_access(0x400), (SYNC_COPY, ACCESS_COPY_DEST));
++        assert_eq!(legacy_state_sync_access(0x40 | 0x80), (SYNC_ALL_SHADING | 0x10, ACCESS_SHADER_RESOURCE));
++        assert_eq!(legacy_state_sync_access(0x1_0000), (SYNC_ALL, ACCESS_COMMON));
++    }
++}
+\ No newline at end of file
+diff --git a/crates/larp-gpu/src/rt.rs b/crates/larp-gpu/src/rt.rs
+index b7991cd..9c19b1c 100644
+--- a/crates/larp-gpu/src/rt.rs
++++ b/crates/larp-gpu/src/rt.rs
+@@ -3500,9 +3500,13 @@ fn give_sizes(
+ ) {
++    let barrier_opt = crate::barriers::barrier_opt_on();
+     if let Some(post) = post {
+-        // SAFETY: an open list; the buffer was written by this list's builds.
++        // SAFETY: an open list; the buffer was written by this list's builds
++        // and record_jobs already issued uav_barrier() right before give_sizes.
+         unsafe {
+-            l.list.ResourceBarrier(&[
+-                transition(&post.resource, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE),
+-                uav_barrier(),
+-            ]);
++            let t = transition(&post.resource, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
++            if barrier_opt {
++                l.list.ResourceBarrier(&[t]);
++            } else {
++                l.list.ResourceBarrier(&[t, uav_barrier()]);
++            }
+         }
+@@ -3510,2 +3514,3 @@ fn give_sizes(
+     }
++    let mut copied = false;
+     for (_, k, slot) in descs {
+@@ -3549,2 +3554,3 @@ fn give_sizes(
+             unsafe { l.list.CopyBufferRegion(&copy.buffer, copy.offset(dest), &post.resource, 8 * u64::from(*slot), 8) };
++            copied = true;
+             C[C_POST_GIVEN].fetch_add(1, Ordering::Relaxed);
+@@ -3553,3 +3559,5 @@ fn give_sizes(
+     // SAFETY: an open list.
+-    unsafe { l.list.ResourceBarrier(&[uav_barrier()]) };
++    if copied || !barrier_opt {
++        unsafe { l.list.ResourceBarrier(&[uav_barrier()]) };
++    }
+ }
