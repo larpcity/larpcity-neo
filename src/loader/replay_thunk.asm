@@ -141,7 +141,11 @@ larp_after_thunk PROC
         pop     r8
         pop     rdx
         pop     rcx
-        lea     r11, after_returned
+        ; lea r11, [rip + disp32]. Spell out the encoding so assemblers
+        ; cannot choose a sign-extended absolute address for the label.
+        db      04ch, 08dh, 01dh
+        dd      after_returned - after_address_loaded
+after_address_loaded:
         mov     [rsp], r11
         jmp     rax
 after_returned:
