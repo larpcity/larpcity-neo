@@ -1,0 +1,207 @@
+Upstream larpcity/larp#5399 (merged): deduplicate mip upload buffer retirement and batch slots_showing
+
+Purpose: Deduplicates upload ID3D12Resource handles before retire_release in Host::texture_drain and Host::mips_send, and batches descriptor slot remakes under one texevents REGISTRY lock via slots_showing_batch.
+Roadmap: Upstream GPU performance port
+Switch: none (merged upstream fix)
+Quality: none
+Cache: none
+Measured: Upstream larpcity/larp PR benchmarked; Neo unit tests verified.
+Applies-to: release 06c7b857
+diff --git a/crates/larp-gpu/src/host.rs b/crates/larp-gpu/src/host.rs
+index acc1c3f7fc..2e9b7156de 100644
+--- a/crates/larp-gpu/src/host.rs
++++ b/crates/larp-gpu/src/host.rs
+@@ -8742,11 +8742,9 @@ impl Host {
+             self.card_sent(crate::queues::GRAPHICS);
+         }
+         // Until this submission has finished (it is counted started).
+-        for upload in drained.uploads {
+-            if let Some(buffer) = upload.buffer() {
+-                retire(buffer);
+-            }
+-        }
++        retire_unique_upload_buffers(
++            drained.uploads.into_iter().filter_map(|upload| upload.buffer()),
++        );
+         for handle in drained.mirrors {
+             crate::descriptor::mirror_now(handle);
+         }
+@@ -8898,17 +8896,14 @@ impl Host {
+         keep_small(number, (lease, list), Vec::new());
+         self.card_sent(crate::queues::GRAPHICS);
+         // Until this submission has finished (it is counted started).
+-        for buffer in buffers {
+-            retire(buffer);
+-        }
++        retire_unique_upload_buffers(buffers);
+         drop(seen);
+         drop(ops);
+-        for (handle, _) in shows {
+-            let slots = crate::texevents::slots_showing(handle);
+-            crate::mips::remade(slots.len() as u64);
+-            for slot in slots {
+-                crate::descriptor::remake(slot, crate::descriptor::host::By::Drain);
+-            }
++        let handles: Vec<u64> = shows.into_iter().map(|(handle, _)| handle).collect();
++        let slots = crate::texevents::slots_showing_batch(&handles);
++        crate::mips::remade(slots.len() as u64);
++        for slot in slots {
++            crate::descriptor::remake(slot, crate::descriptor::host::By::Drain);
+         }
+     }
+ 
+@@ -19695,3 +19690,65 @@ mod fault_address_tests {
+         assert_eq!(fault_in(va, source), " (fault at source +0x40000)");
+     }
+ }
++
++/// Deduplicates upload buffers by key and sums each unique buffer's width once.
++fn dedup_buffers_by_key<T>(
++    buffers: impl IntoIterator<Item = T>,
++    mut key_of: impl FnMut(&T) -> usize,
++    mut bytes_of: impl FnMut(&T) -> usize,
++) -> (Vec<T>, usize) {
++    let mut seen = FastSet::default();
++    let mut unique = Vec::new();
++    let mut total_bytes = 0usize;
++    for buffer in buffers {
++        if seen.insert(key_of(&buffer)) {
++            total_bytes = total_bytes.saturating_add(bytes_of(&buffer));
++            unique.push(buffer);
++        }
++    }
++    (unique, total_bytes)
++}
++
++/// Deduplicates upload `ID3D12Resource` handles by raw COM pointer and retires
++/// them in one `retire_release` batch weighted by unique buffer bytes.
++fn retire_unique_upload_buffers(buffers: impl IntoIterator<Item = ID3D12Resource>) {
++    let (unique, bytes) = dedup_buffers_by_key(
++        buffers,
++        |b| b.as_raw() as usize,
++        |b| {
++            // SAFETY: live D3D12 buffer resource.
++            usize::try_from(unsafe { b.GetDesc() }.Width).unwrap_or(usize::MAX)
++        },
++    );
++    if !unique.is_empty() {
++        retire_release(bytes, unique);
++    }
++}
++
++#[cfg(test)]
++mod mips_retire_batch_tests {
++    use super::dedup_buffers_by_key;
++
++    #[test]
++    fn deduplicates_upload_buffers_and_counts_unique_bytes_once() {
++        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
++        struct Buf {
++            ptr: usize,
++            bytes: usize,
++        }
++
++        let arena_a = Buf { ptr: 0x1000, bytes: 32 << 20 };
++        let own_b = Buf { ptr: 0x2000, bytes: 12 << 20 };
++        let arena_c = Buf { ptr: 0x3000, bytes: 32 << 20 };
++
++        let input = [arena_a, arena_a, own_b, arena_a, arena_c, own_b];
++        let (unique, total_bytes) = dedup_buffers_by_key(input, |b| b.ptr, |b| b.bytes);
++
++        assert_eq!(unique, vec![arena_a, own_b, arena_c]);
++        assert_eq!(total_bytes, (32 + 12 + 32) << 20);
++
++        let (empty, empty_bytes) = dedup_buffers_by_key(Vec::<Buf>::new(), |b| b.ptr, |b| b.bytes);
++        assert!(empty.is_empty());
++        assert_eq!(empty_bytes, 0);
++    }
++}
+diff --git a/crates/larp-gpu/src/texevents.rs b/crates/larp-gpu/src/texevents.rs
+index 81185525df..6859034e2c 100644
+--- a/crates/larp-gpu/src/texevents.rs
++++ b/crates/larp-gpu/src/texevents.rs
+@@ -1948,7 +1948,7 @@ fn same_but_place(old_key: &[u32; 14], old: &[u32; 10], new_key: &[u32; 14], new
+ /// registry when there is none. So a change of the registry comes either
+ /// before the judgement, which sees it, or after the note, and finds the
+ /// slot: an exchange of a mip handle's texture ([`handle_shows`],
+-/// [`handle_sent`]) makes it again ([`slots_showing`]), and a release lets
++/// [`handle_sent`]) makes it again ([`slots_showing_batch`]), and a release lets
+ /// it linger on the texture ([`release`]), both under the lock over the
+ /// made keys (`crate::descriptor::host` `HostHeap::remake`,
+ /// `HostHeap::unmake_shown`), which the making holds until the slot is
+@@ -2505,7 +2505,7 @@ pub(crate) fn handle_released(handle: u64) {
+ /// on showing the entry's texture, whose copies are ahead of every list
+ /// sent from here on, until the drain that sends the new texture's copies
+ /// makes it the entry ([`handle_sent`]) and then the slots that show the
+-/// handle again ([`slots_showing`]) under [`hold`], which keeps each on the
++/// handle again ([`slots_showing_batch`]) under [`hold`], which keeps each on the
+ /// old texture until the new one's copy runs before every list that can
+ /// read it. A making on a bind or a copy shows the older texture too: the
+ /// slot it writes is read by every list that names it, those of a
+@@ -2589,10 +2589,37 @@ pub(crate) fn handle_sent(handle: u64, hosted: &Arc<Hosted>) {
+     }
+ }
+ 
+-/// The title slots whose host slot shows a texture of the entry at
+-/// `address` (a mip handle's, `crate::mips`).
+-pub(crate) fn slots_showing(address: u64) -> Vec<u64> {
+-    with_registry(|r| r.by_address.get(&address).map(|v| v.iter().map(|(h, _)| *h).collect()).unwrap_or_default())
++/// Collects every distinct title slot showing a texture at any of `addresses`,
++/// preserving first-seen order without repeating duplicate addresses or slots.
++fn collect_slots_showing<T>(
++    addresses: &[u64],
++    by_address: &BTreeMap<u64, Vec<(u64, T)>>,
++) -> Vec<u64> {
++    let mut seen_addrs = crate::host::FastSet::default();
++    let mut seen_slots = crate::host::FastSet::default();
++    let mut out = Vec::new();
++    for &address in addresses {
++        if !seen_addrs.insert(address) {
++            continue;
++        }
++        if let Some(entries) = by_address.get(&address) {
++            for &(slot, _) in entries {
++                if seen_slots.insert(slot) {
++                    out.push(slot);
++                }
++            }
++        }
++    }
++    out
++}
++
++/// All distinct title slots whose host slot shows a texture at any of
++/// `addresses`, gathered under one registry lock.
++pub(crate) fn slots_showing_batch(addresses: &[u64]) -> Vec<u64> {
++    if addresses.is_empty() {
++        return Vec::new();
++    }
++    with_registry(|r| collect_slots_showing(addresses, &r.by_address))
+ }
+ 
+ /// `len` bytes of the upload memory the registry's copies are cut from: the
+@@ -4908,3 +4935,24 @@ pub mod mips {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod slots_showing_batch_tests {
++    use std::collections::BTreeMap;
++
++    use super::collect_slots_showing;
++
++    #[test]
++    fn collects_distinct_slots_across_addresses_and_skips_duplicates() {
++        let mut by_address: BTreeMap<u64, Vec<(u64, ())>> = BTreeMap::new();
++        by_address.insert(0x1000, vec![(11, ()), (12, ())]);
++        by_address.insert(0x2000, vec![(12, ()), (13, ())]);
++        by_address.insert(0x3000, vec![(14, ())]);
++
++        // Duplicate address 0x1000 and shared slot 12 are each emitted once,
++        // preserving first-seen order; missing address 0x9999 is ignored.
++        let slots = collect_slots_showing(&[0x1000, 0x9999, 0x2000, 0x1000], &by_address);
++        assert_eq!(slots, vec![11, 12, 13]);
++        assert!(collect_slots_showing(&[], &by_address).is_empty());
++    }
++}
