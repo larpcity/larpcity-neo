@@ -16,6 +16,9 @@ common/0007-fg-missing-runtime-4191.patch
 # Test 5, upstream #3844 (in #4512; Cache: none): no panic when a table's list before is short of records.
 common/0008-table-list-records-3844.patch
 
+# Neo copy/upload optimizations (default OFF behind LARP_NEO_* until in-world gate).
+common/0009-shadow-copy-submission-filter.patch
+
 # Neo own (Test 3.1): the blob writer and the warm manifest.
 common/0005-blob-writer-keeps-up.patch
 common/0006-manifest-runtime-vars.patch
