@@ -117,9 +117,44 @@ class NeoPerfReportTests(unittest.TestCase):
             + window(19.0, 52.0, 8.0, 0.7, 5900, busy=98)
         )
         report = analyze(log)
-        self.assertEqual(report["start"], {"seconds": 115.7, "loaded_with_blob": 6221, "worker_ms_per_blob": 216.8})
+        self.assertEqual(
+            report["start"],
+            {
+                "seconds": 115.7,
+                "loaded_with_blob": 6221,
+                "created_without_blob": 0,
+                "worker_ms_per_blob": 216.8,
+                "worker_ms_per_pipeline": 216.8,
+            },
+        )
         self.assertIn("SLOW_PIPELINE_LOADS", codes(report))
         self.assertFalse(report["shader_heap_line"])
+
+    def test_a_first_start_s_compiles_are_not_counted_as_blob_loads(self):
+        # neo-t5 on an RTX 5090, first start with an empty cache: nearly all the workers' time is compiling.
+        log = (
+            "2026-12-10T11:38:01.000000Z  INFO larp_gpu::pipeline::make: pipelines: those of the title's creations "
+            "in earlier runs are queued listed=0 queued=0 quad_mask_variants=0 without_a_stored_shader=0 ms=10\n"
+            "2026-12-10T11:53:19.000000Z  INFO larp_gpu::pipeline::make: pipelines: every queued one is made, the "
+            "title gets its input made=60621 resident_graphics=5 loaded_with_blob=93 skipped_with_blob=1989 "
+            "created_without_blob=58539 manifest_skipped=0 translating_s=847.5 waiting_for_translations_s=11.1 "
+            "workers_making_s=5486.4 pipeline_queue_peak=60430 blob_writer_queue_peak=38960\n"
+            + window(40.4, 24.9, 3.1, 0.0, 5374, busy=91)
+        )
+        start = analyze(log)["start"]
+        self.assertEqual((start["loaded_with_blob"], start["created_without_blob"]), (93, 58539))
+        self.assertIsNone(start["worker_ms_per_blob"])
+        self.assertEqual(start["worker_ms_per_pipeline"], 93.6)
+        self.assertIn("93 from blobs and 58539 compiled, 93.6 ms of worker time each", render_text(analyze(log)))
+
+    def test_a_start_that_also_compiled_is_not_called_slow_blob_loads(self):
+        # A new driver: a few thousand blobs still load, the rest are compiled, over 100 ms each on average.
+        log = (
+            "2026-12-10T11:53:19.000000Z  INFO larp_gpu::pipeline::make: pipelines: every queued one is made, the "
+            "title gets its input made=60000 loaded_with_blob=2000 skipped_with_blob=8000 created_without_blob=50000 "
+            "workers_making_s=5200.0\n" + window(40.0, 25.0, 3.0, 0.0, 5000, busy=91)
+        )
+        self.assertNotIn("SLOW_PIPELINE_LOADS", codes(analyze(log)))
 
     def test_colour_codes_of_the_regular_build_are_removed(self):
         plain = window(27.0, 37.0, 7.0, 0.0, 4500, busy=60)

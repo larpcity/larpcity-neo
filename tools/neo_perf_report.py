@@ -46,6 +46,8 @@ BUILD = re.compile(r"larp build (\S+)")
 ADAPTER = re.compile(r"selected high-performance adapter adapter=\"?(.+?)\"? vendor=")
 QUEUED = re.compile(r"^(\S+?)Z? .*creations in earlier runs are queued listed=(\d+)")
 MADE = re.compile(r"^(\S+?)Z? .*every queued one is made.*?loaded_with_blob=(\d+).*?workers_making_s=([\d.]+)")
+# Pipelines the start compiled for want of a blob (a first start, a new driver); older logs do not say it.
+COMPILED = re.compile(r"created_without_blob=(\d+)")
 STAMP = re.compile(r"T(\d+):(\d+):([\d.]+)")
 
 # A window is card-limited where a thread of ours stood this share of the frame waiting for the card.
@@ -114,10 +116,15 @@ def analyze(log_text: str, draws: int = 1500) -> dict:
         if (m := MADE.search(line)) and start is None:
             at = seconds(m.group(1))
             blobs = int(m.group(2))
+            compiled = int(c.group(1)) if (c := COMPILED.search(line)) else 0
+            worker_ms = 1000 * float(m.group(3))
             start = {
                 "seconds": round(at - queued_at, 1) if at is not None and queued_at is not None else None,
                 "loaded_with_blob": blobs,
-                "worker_ms_per_blob": round(1000 * float(m.group(3)) / blobs, 1) if blobs else None,
+                "created_without_blob": compiled,
+                # The workers' time is the blobs' alone only when nothing was compiled beside them.
+                "worker_ms_per_blob": round(worker_ms / blobs, 1) if blobs and not compiled else None,
+                "worker_ms_per_pipeline": round(worker_ms / (blobs + compiled), 1) if blobs + compiled else None,
             }
             continue
         if m := PAGER.search(line):
@@ -261,10 +268,17 @@ def render_text(report: dict) -> str:
         ]
     start = report["start"]
     if start:
-        lines.append(
-            f"  start: {n(start['seconds'], ' s')} for the queued pipelines, {start['loaded_with_blob']} from "
-            f"blobs at {n(start['worker_ms_per_blob'], ' ms')} of worker time each"
-        )
+        if start["created_without_blob"]:
+            lines.append(
+                f"  start: {n(start['seconds'], ' s')} for the queued pipelines, {start['loaded_with_blob']} from "
+                f"blobs and {start['created_without_blob']} compiled, {n(start['worker_ms_per_pipeline'], ' ms')} "
+                "of worker time each"
+            )
+        else:
+            lines.append(
+                f"  start: {n(start['seconds'], ' s')} for the queued pipelines, {start['loaded_with_blob']} from "
+                f"blobs at {n(start['worker_ms_per_blob'], ' ms')} of worker time each"
+            )
     for finding in report["findings"]:
         lines.append(f"  [{finding['code']}] {finding['message']}")
     return "\n".join(lines)

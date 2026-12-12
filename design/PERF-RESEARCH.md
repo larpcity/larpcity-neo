@@ -282,5 +282,5 @@ feature); adding that feature to a measurement build is half a day and belongs b
 `tools/neo_perf_report.py <play.log> [...] [--json] [--draws N]` prints section 1's figures for a log and
 its findings: `CARD_LIMITED`, `CPU_CHAIN_LIMITED` or `UNDECIDED` (F1's rule), `OVER_CARD_BUDGET`,
 `PAGER_SPIN`, `PIPELINE_WAITS`, `SLOW_PIPELINE_LOADS`. It reads Neo's and the regular builds' logs (colour
-codes removed). Tests: `python tests/test_neo_perf_report.py` (11, on written lines of each kind). It
+codes removed). Tests: `python tests/test_neo_perf_report.py` (13, on written lines of each kind). It
 complements `neo-gate-metrics.py`, which scores a gate's legs; this one says what limits a single run.
