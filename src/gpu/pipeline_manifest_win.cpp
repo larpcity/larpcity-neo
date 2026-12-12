@@ -144,6 +144,9 @@ std::array<u8, 32> translation_settings() {
   hash.pod(u8{translator.host_uses_wave32 != nullptr && translator.host_uses_wave32()});
   hash.pod(u8{shader::emit::host_nvidia()});
   hash.pod(shader::emit::shader_opt());
+  if (const auto options = shader::emit::translation_options(); options.native_f16) {
+    hash.pod(static_cast<u8>(options.supports_f16));
+  }
   hash.pod(u64{shader::kSwitches.size()});
   for (const std::string_view name : shader::kSwitches) {
     hash.pod(u64{name.size()});

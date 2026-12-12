@@ -149,6 +149,7 @@ HostShader as_kept(const em::HostShader& s) {
   out.samplers = s.samplers;
   out.static_samplers = s.static_samplers;
   out.root_cbvs = s.root_cbvs;
+  out.table_cbvs = s.table_cbvs;
   out.root_srvs = s.root_srvs;
   out.root_uavs = s.root_uavs;
   out.root_indexed_views = s.root_indexed_views;
@@ -205,6 +206,9 @@ bool cpp_gpu_selected() noexcept {
 
 std::array<u8, 32> switch_on_detail::build_digest() {
   static const std::array<u8, 32> id = [] {
+    if (em::table_cbv_limit() != 0) {
+      LARP_LOG(Info, "gpu", "LARP_ROOT_CBV: table constant views as root CBVs", log_arg("limit", em::table_cbv_limit()));
+    }
     const u32 limit = em::loop_limit();
     if (limit != em::kDefaultLoopLimit) {
       LARP_LOG(Info, "gpu", "LARP_SHADER_LOOP_LIMIT: translated loops stop sooner", log_arg("limit", limit));
@@ -228,6 +232,14 @@ std::array<u8, 32> switch_on_detail::build_digest() {
       // NOLINTNEXTLINE(concurrency-mt-unsafe)
       if (const char* value = std::getenv(std::string(name).c_str())) hash.update(value, std::strlen(value));
       hash.pod(u8{0});
+    }
+    const auto options = em::translation_options();
+    if (options.compact_half) LARP_LOG(Info, "gpu", "LARP_COMPACT_HALF enabled");
+    if (options.fast_minmax) LARP_LOG(Info, "gpu", "LARP_FAST_MINMAX enabled");
+    if (options.mesh_counts) LARP_LOG(Info, "gpu", "LARP_MESH_COUNTS enabled");
+    if (options.native_f16) {
+      LARP_LOG(Info, "gpu", "LARP_NATIVE_F16 requested", log_arg("supported", options.supports_f16));
+      hash.pod(static_cast<u8>(options.supports_f16));
     }
     hash.pod(em::shader_opt());
     return hash.finish256();

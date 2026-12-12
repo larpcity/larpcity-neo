@@ -177,6 +177,12 @@ ListRef prelude_list(const Host& host) {
   return closed_list(host, allocators::kDirect);
 }
 
+CardClock* current_card_clock() {
+  ClockCell& cell = clock_cell();
+  std::lock_guard lock(cell.mu);
+  return cell.clock;
+}
+
 CardClock* card_clock(const Host& host) {
   ClockCell& cell = clock_cell();
   std::lock_guard lock(cell.mu);

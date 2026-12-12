@@ -419,7 +419,17 @@ struct Counts {
   bool operator==(const Counts&) const = default;
 };
 
+// The allocation behind an Own::Place word. Retain the actual allocation
+// across table reuse, including list uploads filled only at submission.
+// An in-heap word supplies the buffer and offset itself.
+struct TableConstants {
+  HostRef buffer;
+  u64 offset = 0;
+  u32 size = 0;
+};
+
 struct Built {
+  std::map<u32, TableConstants> constants;
   bool made = false;
   u64 part = 0;
   u64 list = 0;
@@ -507,6 +517,7 @@ struct Entry {
   bool owed = false;
   Lasts lasts = Lasts::Counts;
   Own own = Own::None;
+  TableConstants constants{};
 };
 
 // Where a table's list is: in the root slot, or the state's for persistent

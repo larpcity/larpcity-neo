@@ -179,7 +179,7 @@ std::string say_state(ho::Host& host, const std::array<u64, 2>& submitted) {
   const std::lock_guard lock(clock.lock);
   for (usize q = 0; q < 2; ++q) {
     out += std::format(" [{}", clock.state.sent[q]);
-    for (const auto& [b, v] : clock.state.waits[q]) out += std::format(" {}:{}", b, v);
+    for (const auto& w : clock.state.waits[q]) out += std::format(" {}:{}", w.before, w.value);
     out += "]";
   }
   return out;

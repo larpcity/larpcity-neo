@@ -3,6 +3,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <iterator>
+#include <string_view>
 #include <format>
 #include <limits>
 #include <utility>
@@ -171,6 +174,17 @@ void Meter::intervals_line() {
     steps.reserve(times.size() - 1);
     for (usize i = 0; i + 1 < times.size(); ++i)
       steps.push_back(times[i] > times[i + 1] ? times[i] - times[i + 1] : times[i + 1] - times[i]);
+    // Batch the original intervals once per report, outside the per-frame path.
+    static const bool trace_intervals = [] {
+      const char* value = std::getenv("LARP_FRAME_INTERVALS");
+      return value && std::string_view(value) == "1";
+    }();
+    if (trace_intervals) {
+      std::string line = "present intervals us:";
+      line.reserve(line.size() + times.size() * 8);
+      for (const u32 us : times) std::format_to(std::back_inserter(line), " {}", us);
+      say(Level::Info, line);
+    }
     std::sort(times.begin(), times.end());
     std::sort(steps.begin(), steps.end());
     const auto at = [](const std::vector<u32>& sorted, f64 share) {

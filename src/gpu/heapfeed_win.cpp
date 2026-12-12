@@ -14,6 +14,7 @@
 
 #include "larp/core/log.h"
 #include "larp/gpu/list.h"
+#include "larp/gpu/perf_flags.h"
 #include "larp/gpu/queue.h"
 
 namespace larp::gpu::heapfeed {
@@ -71,6 +72,7 @@ constexpr const char* kStagingName = "upload memory of the fed graphics heap";
 struct Feed {
   std::optional<Heap> heap;
   std::vector<Queued> queued;
+  usize head = 0;  // Moved-from prefix. Always leave a live back() for push_queued or empty the vector.
   Staging staging{kStagingName, uploads_made};
   // The ranges the card alone writes, [from, to), sorted and apart
   // (cards_own).
@@ -189,6 +191,7 @@ void lie_line(f64 frames) {
 // card buffer; none where nothing is queued. The rest stay queued, ahead of
 // what is queued after.
 std::optional<std::pair<std::vector<Queued>, Kept>> drain(u64 number, usize most = ~usize{0}) {
+  const bool cursor = most != ~usize{0} && perf_flags::opt_feed_cursor();
   std::optional<std::pair<std::vector<Queued>, Kept>> out;
   {
     const std::lock_guard guard(g_feed_mu);
@@ -196,14 +199,22 @@ std::optional<std::pair<std::vector<Queued>, Kept>> drain(u64 number, usize most
     g_queued.store(false, std::memory_order_release);
     if (feed.queued.empty()) return std::nullopt;
     std::vector<Queued> copies;
-    if (feed.queued.size() <= most) {
+    const auto first = feed.queued.begin() + static_cast<std::ptrdiff_t>(feed.head);
+    if (feed.queued.size() - feed.head <= most) {
+      if (feed.head != 0) feed.queued.erase(feed.queued.begin(), first);
+      feed.head = 0;
       copies = std::move(feed.queued);
       feed.queued = {};
     } else {
-      // Only the rest moves up, not what is taken: a short tail behind a large batch costs little under the lock.
-      const auto cut = feed.queued.begin() + static_cast<std::ptrdiff_t>(most);
-      copies.assign(std::make_move_iterator(feed.queued.begin()), std::make_move_iterator(cut));
-      feed.queued.erase(feed.queued.begin(), cut);
+      const auto cut = first + static_cast<std::ptrdiff_t>(most);
+      copies.assign(std::make_move_iterator(first), std::make_move_iterator(cut));
+      feed.head += most;
+      // Charge a compaction to at least as many entries already sent. Even
+      // with continuous appends, consumed storage stays below the live tail.
+      if (!cursor || feed.head >= feed.queued.size() - feed.head) {
+        feed.queued.erase(feed.queued.begin(), cut);
+        feed.head = 0;
+      }
       // push_queued says so only of an empty queue.
       g_queued.store(true, std::memory_order_release);
     }

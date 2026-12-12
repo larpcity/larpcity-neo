@@ -144,6 +144,7 @@ State& state() {
 // Graphics pipelines kept for draws, including those retained at warmup,
 // compute pipelines (all kept), and the graphics pipelines released as soon
 // as made because nothing had asked.
+std::atomic<u64> g_profile_deferred{0};
 std::atomic<u64> g_kept_for_draws{0}, g_kept_compute{0}, g_released{0};
 // Pipelines made and kept because the title created them during its world's
 // load, and creations the world's load has marked.
@@ -281,7 +282,7 @@ void refresh_drawn_commit_guard() {
              log_arg("floor_mib", kDrawnLowCommitHeadroomBytes >> 20));
 }
 
-bool drawn_before(const std::string& key) {
+const std::unordered_set<std::string>& drawn_keys() {
   static const std::unordered_set<std::string>& drawn = *new std::unordered_set<std::string>([] {
     refresh_drawn_commit_guard();
     auto keys = created::drawn();
@@ -291,11 +292,11 @@ bool drawn_before(const std::string& key) {
              log_arg("count", keys.size()));
     return keys;
   }());
-  return drawn.contains(key);
+  return drawn;
 }
 
 bool keep_drawn_pipeline(const std::string& key) {
-  return keep_drawn_pipelines_enabled() && !g_drawn_commit_low.load(kRelaxed) && drawn_before(key);
+  return keep_drawn_pipelines_enabled() && !g_drawn_commit_low.load(kRelaxed) && drawn_keys().contains(key);
 }
 
 // Forgets what this thread's last description left for the warm manifest,
@@ -1065,6 +1066,8 @@ void progress() {
             Clock::now() - *empty_since >= milliseconds(g_hold_empty_ms.load(kRelaxed))) {
           note_hold_ended();
           g_hold.store(false, kRelaxed);
+          if (const auto n = g_profile_deferred.load(kRelaxed); n != 0)
+            LARP_LOG(Info, "gpu", "profile warmup: deferred unused graphics pipelines", log_arg("count", n));
           const auto [hits, misses] = shader_cache::counts();
           const auto translating = translation_ns();
           // The `_s` times are thread-seconds summed over every thread since
@@ -1529,6 +1532,18 @@ void Pending::make() {
       (!compute && detail::kept_under_commit_guard(world.load(kRelaxed), g_drawn_commit_low.load(kRelaxed)));
   const bool keep_resident = compute || keep_quad || keep_graphics_pipelines() || keep_drawn || in_world;
   const bool warming = needs_blob_only(keep_resident);
+  // Avoid producing disk blobs for unseen permutations on a translator change.
+  // Use the same locked handoff as a manifest hit. A concurrent first draw wins,
+  // and a later first draw takes the normal synchronous creation path.
+  static const bool profile = view(env("LARP_PROFILE_WARMUP")) == "1";
+  if (profile && warming && g_hold.load(kRelaxed) && keep_drawn_pipelines_enabled() &&
+      !async_pipelines_opt_in() && !g_drawn_commit_low.load(kRelaxed) &&
+      detail::can_defer_warmup(compute, base != nullptr, keep_resident, drawn_keys().size(),
+                               drawn_keys().contains(key_)) && release_if_unasked(keep_resident)) {
+    g_profile_deferred.fetch_add(1, kRelaxed);
+    notify_done();
+    return;
+  }
   // A pipeline made only for its blob, whose blob the warm manifest names and
   // is on disk, is passed over without being described: no translation, no
   // root signature.

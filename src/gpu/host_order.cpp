@@ -108,8 +108,7 @@ bool order(Host& host, usize queue, u64 value, usize why) {
   if (CardClock* clock = c.card_clock(host)) {
     {
       const std::lock_guard lock(clock->lock);
-      const u64 before = clock->state.sent[queue];
-      clock->state.waits[queue].emplace_back(before, value);
+      card_clock_wait(clock->state, queue, value);
     }
     clock->waits[queue].notify_one();
   }

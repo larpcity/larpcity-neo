@@ -13,16 +13,18 @@ option(LARP_TESTS "Build unit tests" ON)
 # vector's size) stay calls on the per-draw paths. /Ob2 lets it inline any function it judges worth it, as
 # Release builds do. LARP_INLINE_ANY=OFF keeps the flags as given.
 option(LARP_INLINE_ANY "Inline any suitable function in RelWithDebInfo (/Ob2 in place of /Ob1)" ON)
-if(MSVC AND LARP_INLINE_ANY)
-  foreach(lang CXX C)
-    string(REPLACE "/Ob1" "/Ob2" CMAKE_${lang}_FLAGS_RELWITHDEBINFO "${CMAKE_${lang}_FLAGS_RELWITHDEBINFO}")
-  endforeach()
-endif()
+# (applied below, once C is enabled: before enable_language(C) the C flags are still empty, and the REPLACE
+# would leave C files with no optimization at all when the flags are not given on the command line)
 
 # Zydis 4.1.1 (MIT, third_party/zydis): x86-64 decoding for the loader
 # (relocate, replay, console_insn), in place of iced-x86. Added before our
 # warning flags so they do not apply to it.
 enable_language(C)
+if(MSVC AND LARP_INLINE_ANY)
+  foreach(lang CXX C)
+    string(REPLACE "/Ob1" "/Ob2" CMAKE_${lang}_FLAGS_RELWITHDEBINFO "${CMAKE_${lang}_FLAGS_RELWITHDEBINFO}")
+  endforeach()
+endif()
 if(MSVC)
   enable_language(ASM_MASM)  # loader/replay_thunk.asm
 endif()
@@ -633,6 +635,29 @@ endif()
 
 if(LARP_TESTS)
   enable_testing()
+  if(WIN32)
+    add_executable(shader_index tools/shader_index.cpp)
+    target_link_libraries(shader_index PRIVATE larp_shader)
+    find_program(LARP_DXC dxc)
+    if(LARP_DXC)
+      add_custom_command(OUTPUT minmax.dxil minmax.asm
+        COMMAND "${LARP_DXC}" -T cs_6_2 -E main -Gis -Fo minmax.dxil -Fc minmax.asm
+                "${PROJECT_SOURCE_DIR}/tools/minmax.hlsl"
+        DEPENDS tools/minmax.hlsl VERBATIM)
+      add_custom_command(OUTPUT half_probe.dxil half_probe.asm
+        COMMAND "${LARP_DXC}" -T cs_6_2 -E main -Gis -enable-16bit-types -Fo half_probe.dxil -Fc half_probe.asm
+                "${PROJECT_SOURCE_DIR}/tools/half_probe.hlsl"
+        DEPENDS tools/half_probe.hlsl VERBATIM)
+      add_executable(half_probe tools/half_probe.cpp half_probe.dxil)
+      target_link_libraries(half_probe PRIVATE d3d12 dxgi)
+      add_test(NAME half_probe COMMAND half_probe)
+      set_tests_properties(half_probe PROPERTIES SKIP_RETURN_CODE 77)
+      add_executable(minmax_probe tools/minmax_probe.cpp minmax.dxil)
+      target_link_libraries(minmax_probe PRIVATE d3d12 dxgi)
+      add_test(NAME minmax_probe COMMAND minmax_probe)
+      set_tests_properties(minmax_probe PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
+  endif()
   add_executable(larp_unit
     tests/unit/main.cpp
     tests/unit/core/base_test.cpp
@@ -699,6 +724,7 @@ if(LARP_TESTS)
     tests/unit/shader/structure_test.cpp
     tests/unit/shader/resource_test.cpp
     tests/unit/shader/emit_test.cpp
+    tests/unit/shader/translation_options_test.cpp
     tests/unit/pe/image_test.cpp
     tests/unit/formats/bcpack_test.cpp
     tests/unit/formats/xma_test.cpp

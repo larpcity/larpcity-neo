@@ -364,6 +364,7 @@ ho::SendCalls stand_sends() {
     say(std::format("graphics_send {} {}", kind, touches(t) ? 1 : 0));
   };
   c.opt_copy_batch = [] { return g_opt; };
+  c.opt_early_copy_signal = [] { return false; };  // Compare the reference signal order regardless of environment.
   c.retire_kept = [](ho::SendKept k) {
     say("retire");
     g_retired.emplace_back([k = std::move(k)]() mutable { ho::SendKept gone = std::move(k); });

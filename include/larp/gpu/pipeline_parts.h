@@ -895,6 +895,10 @@ struct BudgetedWait {
 [[nodiscard]] constexpr bool keeps_quad_variant(bool is_quad_variant, bool commit_low) noexcept {
   return kept_under_commit_guard(is_quad_variant, commit_low);
 }
+// A missing draw history must still populate the full cache.
+[[nodiscard]] constexpr bool can_defer_warmup(bool compute, bool quad, bool keep, usize history, bool drawn) noexcept {
+  return !compute && !quad && !keep && history != 0 && !drawn;
+}
 // The host pipeline Pending::make ends with (`M`: null or empty for one that
 // cannot be made), or none if it was passed over for its blob and released.
 // `skip`: the warm manifest passes it over without describing it; otherwise

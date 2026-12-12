@@ -26,6 +26,7 @@ Lowered Lower::run() {
   // (the Rust's test-only record of heap handles is not ported: diagnostics)
   const ir::Program& p = x_.p;
   halves_only_ = places_read_as_halves();
+  if (const u32 limit = table_cbv_limit()) rank_table_cbvs(limit);
   const std::vector<usize> order = ir::reverse_postorder(p.blocks);
   for (usize n = 0; n < order.size(); ++n) {
     rpo_[order[n]] = n;
@@ -193,6 +194,7 @@ Lowered Lower::run() {
   for (const auto& r : s_.root_cbvs) l.root_cbvs.push_back(r.first);
   for (const auto& r : s_.root_srvs) l.root_srvs.push_back(r.first);
   for (const auto& r : s_.root_uavs) l.root_uavs.push_back(r.first);
+  l.table_cbvs = std::move(table_cbvs_);
   l.cmp_samplers = s_.cmp_samplers;
   l.wave_size = s_.wave_size;
   // (the Rust's test-only list of typed buffer accesses is not ported: diagnostics)

@@ -73,7 +73,10 @@ std::expected<ID3D12Resource*, WinError> real_back_buffer(void* swap_chain, u32 
 }
 
 i32 real_present(void* swap_chain, u32 interval, u32 flags) {
-  return static_cast<IDXGISwapChain3*>(swap_chain)->Present(interval, flags);
+  graphics_present(true);
+  const HRESULT result = static_cast<IDXGISwapChain3*>(swap_chain)->Present(interval, flags);
+  graphics_present(false);
+  return result;
 }
 
 bool real_late() { return late(); }
@@ -151,7 +154,10 @@ void real_present_ahead(u64 flown, u64 air, i64 took_ns) {
   present_ahead_at(flown, air, static_cast<u64>(took_ns < 0 ? 0 : took_ns) / 1000, now_us());
 }
 
-void real_meter_frame(Meter& meter, void* hwnd) { meter.frame(hwnd); }
+void real_meter_frame(Meter& meter, void* hwnd) {
+  graphics_frame();
+  meter.frame(hwnd);
+}
 
 }  // namespace
 

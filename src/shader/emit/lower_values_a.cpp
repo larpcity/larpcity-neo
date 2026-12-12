@@ -4,6 +4,7 @@
 #include <algorithm>  // (before lower_impl.h, whose Walked sorts)
 
 #include "lower_impl.h"
+#include "larp/shader/emit/compact_half.h"
 
 #include <bit>
 
@@ -175,6 +176,9 @@ V Lower::binary(u32 op, V a, V b) { return s_.op(cur_, "binary.f32", Attr::ReadN
 V Lower::max_min(bool max, V a, V b) {
   const usize c = cur_;
   const V r = binary(max ? 35 : 36, a, b);
+  // tools/minmax_probe checks both zero orders through both paths.
+  // DXIL alone makes no such guarantee on other hosts.
+  if (x_.options.fast_minmax && host_nvidia()) return r;
   const V ia = as_int(a);
   const V ib = as_int(b);
   V either = s_.m.bin(c, Bin::Or, ia, ib);
@@ -327,6 +331,33 @@ V Lower::f16_bits(V f, bool rtz) {
   const usize c = cur_;
   const V x = as_int(f);
   const auto k = [&](u32 v) { return s_.m.i32_const(v); };
+  // On the tested NVIDIA device the native cast rounds to nearest
+  // even, while the legacy conversion rounds toward zero. Keep all
+  // intermediate arithmetic in f32. Preserve NaN sign and payload
+  // explicitly since neither hardware path promises those bits.
+  if (x_.options.convert_half && x_.options.supports_f16 && host_nvidia()) {
+    auto& m = s_.m;
+    V converted;
+    if (rtz) {
+      converted = s_.op(c, "legacyF32ToF16", Attr::ReadNone, s_.t.i32, 130, {f});
+    } else {
+      s_.flags |= flags::kNative16;
+      const V half = m.cast(c, Cast::FpTrunc, f, m.half_ty());
+      const V bits = m.cast(c, Cast::Bitcast, half, m.int_ty(16));
+      converted = m.cast(c, Cast::ZExt, bits, s_.t.i32);
+    }
+    const V mag = m.bin(c, Bin::And, x, k(0x7fff'ffff));
+    const V nan = m.cmp(c, pred::kIugt, mag, k(0x7f80'0000));
+    const V sign = m.bin(c, Bin::And, m.bin(c, Bin::LShr, x, k(16)), k(0x8000));
+    const V payload = m.bin(c, Bin::And, m.bin(c, Bin::LShr, x, k(13)), k(0x3ff));
+    const V quiet = m.bin(c, Bin::Or, m.bin(c, Bin::Or, sign, payload), k(0x7e00));
+    return m.select(c, nan, quiet, converted);
+  }
+  if (x_.options.compact_half) {
+    return compact_half_bits(x, rtz, k,
+        [&](Bin op, V a, V b) { return s_.m.bin(c, op, a, b); },
+        [&](V a, V b, V yes, V no) { return s_.m.select(c, s_.m.cmp(c, pred::kIugt, a, b), yes, no); });
+  }
   const V k13 = k(13);
   const V k16 = k(16);
   const V k31 = k(31);

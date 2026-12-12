@@ -179,7 +179,8 @@ std::array<u8, 32> rules_for_keyed(const NativeProgram* program, std::optional<u
 }
 
 std::array<u8, 32> rules_digest(const NativeProgram* program, std::optional<u64> key, u64 h, bool host_wave32,
-                                const ScopedDigests& scoped, std::vector<u64>* tags) {
+                                const ScopedDigests& scoped, std::vector<u64>* tags,
+                                const TranslationOptions* override_options) {
   Feed f;
   bool any = false;
   const auto tag = [&](u64 t) {
@@ -296,6 +297,41 @@ std::array<u8, 32> rules_digest(const NativeProgram* program, std::optional<u64>
   if (features.backward_branch || has_site) {
     tag(17);
     f.bytes(scoped[kScopedCounted]);
+    any = true;
+  }
+  const auto options = override_options ? *override_options : translation_options();
+  if (options.fixed_cbv) {
+    tag(21);
+    any = true;
+  }
+  if (options.sdk_layout) {
+    tag(24);
+    any = true;
+  }
+  if (options.convert_half) {
+    tag(23);
+    f.bool_(host_nvidia());
+    any = true;
+  }
+  if (options.table_bounds) {
+    tag(25);
+    any = true;
+  }
+  if (options.wide_smem) {
+    tag(22);
+    any = true;
+  }
+  if (options.compact_half) {
+    tag(20);
+    any = true;
+  }
+  if (options.fast_minmax || options.mesh_counts || options.native_f16) {
+    tag(options.native_f16 && options.supports_f16 ? 19 : 18);  // Revised half narrowing opcode.
+    f.bool_(options.fast_minmax);
+    if (options.fast_minmax) f.bool_(host_nvidia());
+    f.bool_(options.mesh_counts);
+    f.bool_(options.native_f16);
+    f.bool_(options.supports_f16);
     any = true;
   }
   return any ? f.finish() : kNoRules;

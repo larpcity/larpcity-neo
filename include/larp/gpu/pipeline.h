@@ -247,6 +247,9 @@ struct Plan {
   [[nodiscard]] bool is_biased(u8 slot) const noexcept { return (biased[slot / 64] >> (slot % 64) & 1) != 0; }
 };
 
+// The cost of the exact root parameters emitted for one stage.
+[[nodiscard]] usize root_dwords(const HostShader& t, bool (*positions)(u8));
+
 // One stage of a host pipeline and where its bindings go.
 struct Stage {
   std::shared_ptr<Shader> shader;
@@ -255,6 +258,10 @@ struct Stage {
   // Root parameters of its root views: (title root parameter, ours).
   std::vector<std::pair<u8, u32>> root_cbvs;
   std::vector<std::pair<u8, u32>> root_srvs;
+  // Root parameter of each space-3 table CBV and, when necessary, the
+  // smaller translation chosen for this pipeline's combined root budget.
+  std::vector<u32> table_cbvs;
+  std::shared_ptr<const Translated> limited;
   // Root UAVs: one-view tables.
   std::vector<std::pair<u8, u32>> root_uavs;
   // The program walks structures by the sites table and binds no host
@@ -357,6 +364,8 @@ struct PipelineHooks {
   // --- descriptor.rs ---
   void (*descriptor_probe_view_limit)() = nullptr;  // descriptor::host::probe_view_limit
   // --- shader_replace.rs ---
+  // Whether to provide the original table interface for a replacement.
+  bool (*replace_present)(std::string_view hash, std::string_view stage) = nullptr;
   // apply(hash, stage, &mut host).is_some()
   bool (*replace_apply)(std::string_view hash, std::string_view stage, HostShader* host) = nullptr;
   void (*replace_untranslated)(std::string_view hash, std::string_view stage) = nullptr;

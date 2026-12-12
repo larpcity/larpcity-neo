@@ -38,6 +38,8 @@
 
 namespace larp::shader::emit {
 
+struct TranslationOptions;
+
 // A short list held in place (the Rust's `&'static [T]` in a table entry).
 template <class T, usize N>
 struct List {
@@ -331,7 +333,8 @@ namespace detail {
 // written (7 for the sites entry, before its 11).
 [[nodiscard]] std::array<u8, 32> rules_digest(const NativeProgram* program, std::optional<u64> key, u64 hash,
                                               bool host_wave32, const ScopedDigests& scoped,
-                                              std::vector<u64>* tags = nullptr);
+                                              std::vector<u64>* tags = nullptr,
+                                              const TranslationOptions* options = nullptr);
 }  // namespace detail
 
 }  // namespace by_hash

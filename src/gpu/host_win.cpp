@@ -154,7 +154,16 @@ CreateCalls real_create_calls() noexcept {
   c.build_name = []() -> std::string_view { return "dev"; };
   c.on_wine = real_on_wine;
   c.module_loaded = real_module_loaded;
-  c.host_device = [] { return create_host_device(); };
+  c.host_device = [] {
+    auto device = create_host_device();
+    if (device && shader::emit::translation_options().native_f16) {
+      D3D12_FEATURE_DATA_D3D12_OPTIONS4 options{};
+      shader::emit::set_host_native_f16(
+          SUCCEEDED((*device)->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS4, &options, sizeof options)) &&
+          options.Native16BitShaderOpsSupported);
+    }
+    return device;
+  };
   c.samplers_prime = [](ID3D12Device* device) { pipeline::samplers::prime(device); };
   c.tdr_log = [] { tdr::log(); };
   c.set_host_max_wave = [](u32 lanes) { shader::emit::set_host_max_wave(lanes); };

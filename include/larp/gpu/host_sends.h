@@ -67,6 +67,7 @@ struct SendCalls {
   void (*graphics_send)(Host& host, usize kind, const std::function<bool(const Touch&)>& touches) = nullptr;
   // perf_flags::opt_copy_batch.
   bool (*opt_copy_batch)() = nullptr;
+  bool (*opt_early_copy_signal)() = nullptr;
   // host::retire of an upload buffer, a host copy, a piece's buffer, a submission's pieces' copies; host::retire_release
   // of upload buffers, and of (pieces' copies, upload buffers, host copies).
   void (*retire_kept)(SendKept object) = nullptr;

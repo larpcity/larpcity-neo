@@ -254,7 +254,10 @@ void add_presenting_calls(DlssfgCalls& c) {
   c.overlay_shown = [] { return overlay::shown(); };
   c.overlay_record = real_overlay_record;
   c.present = [](void* swap_chain, u32 flags) -> i32 {
-    return static_cast<i32>(static_cast<IDXGISwapChain3*>(swap_chain)->Present(0, flags));
+    host::graphics_present(true);
+    const HRESULT result = static_cast<IDXGISwapChain3*>(swap_chain)->Present(0, flags);
+    host::graphics_present(false);
+    return static_cast<i32>(result);
   };
   c.presented = [](i32 result) { host::presented(result); };
   c.now = [] { return std::chrono::steady_clock::now(); };

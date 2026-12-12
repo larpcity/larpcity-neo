@@ -19,6 +19,7 @@
 #include "larp/gpu/host_list.h"
 #include "larp/gpu/host_relay.h"
 #include "larp/gpu/host_retire.h"
+#include "larp/gpu/perf_flags.h"
 
 using namespace larp;
 namespace ho = larp::gpu::host;
@@ -200,6 +201,33 @@ TEST(gpu_host_sends_signal_and_behind) {
   });
 }
 
+TEST(gpu_host_sends_clock_observes_only_outstanding_graphics_copy_waits) {
+  ho::detail::reset_card_clock();
+  with_stand_ins([](ho::Host& host) {
+    auto calls = lists();
+    calls.create_fence = [](ID3D12Device*) { return reinterpret_cast<ID3D12Fence*>(&g_graphics); };
+    calls.spawn = [](std::string, std::function<void()>) -> std::optional<std::string> { return std::nullopt; };
+    ho::set_lists_calls(calls);
+    auto* clock = ho::card_clock(host);
+    REQUIRE(clock && clock == ho::current_card_clock());
+    clock->state.gaps.watching = true;
+    host.copy_sent.store(2);
+    g_completed = 2;
+    ho::behind_copies(host, 0);
+    host.copy_sent.store(3);
+    ho::behind_copies(host, 1);
+    CK(clock->state.waits[0].empty() && clock->state.waits[1].empty());
+    ho::behind_copies(host, 0);
+    ho::behind_copies(host, 0);
+    CK(clock->copy == static_cast<ID3D12Fence*>(host.copy_fence));
+    REQUIRE(clock->state.waits[0].size() == 1);
+    const auto& w = clock->state.waits[0].front();
+    CK(w.before == 0 && w.value == 3 && w.copy && clock->state.gaps.copy_waits == 1);
+  });
+  ho::detail::reset_card_clock();
+  g_completed = 0;
+}
+
 TEST(gpu_host_sends_no_list) {
   g_opt = false;
   g_no_list = true;
@@ -279,6 +307,51 @@ TEST(gpu_host_sends_feed_copies) {
     CK(host.copy_sent.load() == 1 && host.copy_waited.value[0] == 1 && !p.copies_unsignalled.load());
   });
   g_heap_queued = false;
+}
+
+TEST(gpu_host_sends_early_signal_precedes_cleanup_but_follows_the_last_copy) {
+  namespace pf = gpu::perf_flags;
+  g_opt = true;
+  g_no_list = false;
+  g_heap_queued = true;
+  for (const bool early : {false, true}) {
+    pf::detail::force(pf::Flag::OptEarlyCopySignal, early);
+    for (const bool feeder : {false, true}) {
+      g_completed = 0;
+      with_stand_ins([&](ho::Host& host) {
+        feed_stand_ins();
+        auto c = ho::send_calls();
+        c.pieces_take = [] { return std::vector<gpu::pieces::CopyUp>{}; };
+        c.owned_sends_waiting = [] { return false; };
+        c.heap_take = [](u64 n) { return ho::send_calls().heap_take_most(n, 3); };
+        c.release_at = [](u64 n, usize bytes, std::vector<ho::SendKept>) {
+          CK(n == 8 && bytes == 16);
+          say("cleanup");
+        };
+        c.release_sent = [](usize bytes, std::vector<gpu::pieces::CopyUp>, std::vector<ho::SendKept>,
+                            std::vector<ho::SendRef>) {
+          CK(bytes == 16);
+          say("cleanup");
+        };
+        ho::set_send_calls(c);
+        if (feeder) {
+          CK(ho::feed_copies(host) == 3);
+        } else {
+          ho::small_and_heap_send(host, 8);
+          ho::signal_copies(host);
+          ho::behind_copies(host, 0);
+        }
+        REQUIRE(g_said.size() == 8);
+        CK(g_said[3] == "execute C L1");
+        CK(g_said[early ? 4 : 5] == "signal C CF 1" && g_said[early ? 5 : 4] == "cleanup");
+        CK(g_said[6] == "wait G CF 1" && g_said[7] == "behind 0 1");
+        CK(host.copy_sent.load() == 1 && !ho::list_pools().copies_unsignalled.load());
+      });
+    }
+  }
+  pf::detail::force(pf::Flag::OptEarlyCopySignal, std::nullopt);
+  g_heap_queued = false;
+  g_opt = false;
 }
 
 TEST(gpu_host_sends_real_and_hooks) {

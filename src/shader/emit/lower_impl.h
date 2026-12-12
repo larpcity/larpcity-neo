@@ -392,6 +392,10 @@ struct Lower {
   std::set<std::pair<u8, u32>> half_views_;
   u32 half_accesses_ = 0;
   std::map<std::pair<u8, u32>, std::pair<u32, u32>> constant_reads_;
+  std::vector<std::pair<u8, u32>> ranked_cbvs_;
+  std::vector<resource::TableCbv> table_cbvs_;
+  void rank_table_cbvs(u32 limit);
+  std::optional<std::pair<V, V>> table_cbv(const resource::Source& src, std::optional<u32> end);
   std::set<std::pair<u8, u32>> slot_entries_;
   std::set<std::pair<u8, u32>> halves_only_;
   std::vector<std::array<u32, 4>> samplers_;

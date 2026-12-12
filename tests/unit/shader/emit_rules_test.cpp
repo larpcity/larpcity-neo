@@ -4,19 +4,88 @@
 // whole are checked against the Rust by `refdiff emit by-hash`.
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <initializer_list>
 #include <vector>
 
 #include "check.h"
 #include "larp/shader/emit/by_hash.h"
 #include "larp/shader/emit/emit.h"
+#include "larp/shader/emit/lower.h"
 #include "larp/shader/emit/sites.h"
+#include "larp/shader/emit/validator.h"
 
 using namespace larp;
 namespace bh = larp::shader::emit::by_hash;
 namespace em = larp::shader::emit;
 namespace si = larp::shader::emit::sites;
 namespace ir = larp::shader::ir;
+
+TEST(emit_table_cbv_fixed_and_computed) {
+  // Load a descriptor from table slot 3, entry 1, then load s8 at
+  // byte 20 and s9 at the offset in s8. Keep the result live in LDS.
+  const u32 words[] = {0xBE81'0380, 0xF408'0400, 0xFA00'0020,
+                       0xF420'0208, 0xFA00'0014, 0xF420'0248, 0x1000'0000,
+                       0x7E02'0209, 0xD834'0000, 0x0000'0100, 0xBF81'0000};
+  shader::NativeProgram n;
+  n.stage = shader::HwStage::Cs;
+  n.io = shader::ComputeIo{0x8002, {32, 1, 1}};
+  n.vgprs = 2;
+  n.layout.push_back({shader::RootType::Table, 0, 1, 0, 0, 3});
+  n.used.push_back({shader::ResourceType::Cbv, shader::RootType::Table, 8, 0, 0, 4, 0, 3});
+  n.code.resize(sizeof(words));
+  std::memcpy(n.code.data(), words, sizeof(words));
+  const auto p = ir::build(n.code, false, 32);
+  REQUIRE(p.has_value());
+  const auto st = shader::structure::structure(*p);
+  const auto io = shader::io::raise(*p, n);
+  REQUIRE(st && io);
+  auto res = shader::resource::track(*p, n.layout, n.stage, &*st);
+  REQUIRE(res.has_value());
+  const auto run = [&] { return em::emit(shader::Container{}, n, *p, *st, *io, *res); };
+  const auto raw = em::with_table_cbv_limit(0, run);
+  const auto cbv = em::with_table_cbv_limit(shader::resource::kTableCbvLimit, run);
+  REQUIRE(raw && cbv);
+  CHECK(raw->table_cbvs.empty() && std::ranges::find(raw->root_srvs, 252) != raw->root_srvs.end());
+  CHECK(raw->constant_reads == cbv->constant_reads);
+  CHECK(cbv->dxil != raw->dxil && cbv->root_srvs.empty());
+  REQUIRE(cbv->table_cbvs.size() == 1);
+  CHECK((cbv->table_cbvs[0] == shader::resource::TableCbv{3, 8, 24, 1}));
+  CHECK(std::ranges::any_of(cbv->user_data, [](const auto& u) {
+    return static_cast<u32>(u.root) == shader::resource::kUserTableBias && u.slot == 3 && u.dword == 8;
+  }));
+#ifdef _WIN32
+  if (auto validator = em::Validator::load(em::Validator::default_path())) {
+    auto bytes = cbv->dxil;
+    auto result = validator->validate(bytes);
+    if (!result) std::printf("table CBV validation failed %s\n", result.error().c_str());
+    REQUIRE(result.has_value());
+  }
+#endif
+  const auto container = shader::Container::parse(cbv->dxil);
+  REQUIRE(container.has_value());
+  const auto* psv = container->part(shader::fourcc::kPsv0);
+  REQUIRE(psv && psv->data.size() >= 108);
+  // Two PSV bindings: b0 (user data) then b0 in space 3, CBV shape 13.
+  const u32 binding[] = {2, 3, 0, 0, 13, 0};
+  CHECK(psv->data[52] == 2 && std::memcmp(psv->data.data() + 84, binding, sizeof(binding)) == 0);
+  CHECK(em::with_table_cbv_limit(0, run) == raw);
+  const em::lower::Parts parts{n, *p, *st, *io, *res, {}, {}, {}, 0, {.fixed_cbv = true}};
+  const auto mixed = em::with_table_cbv_limit(4, [&] { return em::lower::lower(parts); });
+  REQUIRE(mixed && mixed->table_cbvs.size() == 1);
+  CHECK((mixed->table_cbvs[0] == shader::resource::TableCbv{3, 8, 24, 0}));
+  CHECK(std::ranges::find(mixed->root_srvs, 252) != mixed->root_srvs.end());
+#ifdef _WIN32
+  if (auto validator = em::Validator::load(em::Validator::default_path())) {
+    auto bytes = mixed->dxil;
+    REQUIRE(validator->validate(bytes).has_value());
+  }
+#endif
+  res->waterfall.loads.emplace_back(0, 1);
+  const auto per_lane = em::with_table_cbv_limit(4, run);
+  REQUIRE(per_lane.has_value());
+  CHECK(per_lane->table_cbvs.empty() && std::ranges::find(per_lane->root_srvs, 252) != per_lane->root_srvs.end());
+}
 
 TEST(emit_by_hash_tables) {
   REQUIRE(!bh::codes().empty() && !bh::table().empty() && !bh::whole().empty());

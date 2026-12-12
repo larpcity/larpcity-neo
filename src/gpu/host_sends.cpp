@@ -108,6 +108,7 @@ void set_send_calls(const SendCalls& calls) noexcept {
   fill(g_calls.copies_behind_tiles, real.copies_behind_tiles);
   fill(g_calls.graphics_send, real.graphics_send);
   fill(g_calls.opt_copy_batch, real.opt_copy_batch);
+  fill(g_calls.opt_early_copy_signal, real.opt_early_copy_signal);
   fill(g_calls.retire_kept, real.retire_kept);
   fill(g_calls.retire_copy, real.retire_copy);
   fill(g_calls.retire_ref, real.retire_ref);
@@ -159,6 +160,9 @@ void small_and_heap_send(Host& host, u64 number) {
       }
     }
     copy_send_refs(host, number, copies);
+    // All copy-queue lists of the batch are out. Let the fence progress
+    // during retirement and readback_up. The consumer waits stay in place.
+    if (c().opt_early_copy_signal()) signal_copies(host);
     copies.clear();
     if (!pieces.empty()) c().pieces_sent(pieces);
     usize retired_bytes = 0;
@@ -429,6 +433,20 @@ void behind_copies(Host& host, usize queue) {
   }
   p.copy_waits[1].fetch_add(1, RX);
   c().behind(queue, cardzones::kWaitCopy);
+  if (queue == queues::kGraphics) {
+    if (CardClock* clock = current_card_clock()) {
+      const std::lock_guard guard(clock->lock);
+      if (clock->state.gaps.watching) {
+        if (!clock->copy) {
+          l().add_ref(host.copy_fence);
+          clock->copy = static_cast<ID3D12Fence*>(host.copy_fence);
+        }
+        // No observer wake for a feeder wait alone. Wake with the next
+        // graphics send, when a pending wait can first hold up a list.
+        card_clock_wait(clock->state, queue, value, true);
+      }
+    }
+  }
 }
 
 usize feed_copies(Host& host, usize most) {
@@ -450,6 +468,7 @@ usize feed_copies(Host& host, usize most) {
     copies.push_back(CopyRef{CopyClass::Heap, buffer.get(), q.buffer.get(), q.offset, q.at, q.len});
   }
   copy_send_refs(host, number, copies);
+  if (c().opt_early_copy_signal()) signal_copies(host);
   usize retired_bytes = 0;
   std::vector<SendKept> retired_up;
   for (heapfeed::Queued& each : queued) {
@@ -496,13 +515,16 @@ void card_sent(Host& host, usize queue) {
   CardClock* const clock = card_clock(host);
   if (clock == nullptr) return;
   const auto zone = submitzones::within(submitzones::Kind::Host);
+  bool wake_waits = false;
   {
     std::lock_guard lock(clock->lock);
     const u64 value = card_clock_sent(clock->state, queue, c().now());
+    wake_waits = queue == queues::kGraphics && !clock->state.waits[queue].empty();
     // Our queue and the clock's fence.
     (void)c().signal(host.queues[queue], clock->fences[queue], value);
   }
   clock->sent[queue].notify_one();
+  if (wake_waits) clock->waits[queue].notify_one();
 }
 
 void fill_sends_hooks() {
