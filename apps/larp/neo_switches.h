@@ -53,6 +53,16 @@ inline constexpr std::wstring_view kSwitchFile = L"neo-switches.txt";
 [[nodiscard]] std::vector<std::pair<std::string, std::string>> switch_lines(std::string_view text,
                                                                             std::vector<std::string>* bad = nullptr);
 
+// What a switch file's text did: the variables it set, those the environment sets already (left as they
+// are), and the lines not taken.
+struct SwitchFile {
+  std::vector<std::pair<std::string, std::string>> set;
+  std::vector<std::string> kept;
+  std::vector<std::string> bad;
+};
+// Sets each variable of a switch file's text (UTF-8) the environment does not set.
+SwitchFile set_switches(std::string_view text);
+
 // Reads the switch file beside the program and sets each variable the environment does not set. Call
 // first in `main`. What it did is said by `start_switches`, once the log is set up.
 void read_switch_file();
