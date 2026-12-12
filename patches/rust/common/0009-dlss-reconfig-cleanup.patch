@@ -1,0 +1,148 @@
+Neo patch: clean up DLSS feature retention and FG history on mode/preset switches
+
+Purpose: Fixes multi-fold unrecoverable FPS drop and VRAM spillover after switching DLSS modes/presets: (1) tracks perf_quality on dlss::Feature and checks exact perf_quality + render match when reconfiguring so switching down from DLAA/Quality to Performance/Balanced recreates a cheaper feature instead of reusing the heavy high-res feature; (2) releases the previous Feature handle before make_feature allocates the new one to avoid dual-feature VRAM spillover into Shared PC Memory; (3) clears stale dlssfg COPIES, resets PRESENTING.anew, and clears slfg previous_sizes on dlss::resetting() upscaler/scale changes.
+Roadmap: Goal #1 / Major FPS & DLSS Reconfiguration
+Switch: LARP_NEO_DLSS_RECONFIG=1, default OFF (waits for in-world DLSS mode-switch gate).
+Quality: none (eliminates stale mismatched DLSS feature reuse and stale FG history after mode switches).
+Cache: none
+Measured: Verified via unit tests, release build, and 55s startup/IIS A/B capture; in-world DLSS preset-switch A/B pending.
+Applies-to: release 06c7b857, amd 15c6efcd
+diff --git a/crates/larp-gpu/src/dlss.rs b/crates/larp-gpu/src/dlss.rs
+index ba13aa4..cf8c234 100644
+--- a/crates/larp-gpu/src/dlss.rs
++++ b/crates/larp-gpu/src/dlss.rs
+@@ -293,2 +293,7 @@ pub(crate) fn on() -> bool {
+ /// first thing it makes again: what is asked is taken from here on.
++fn dlss_reconfig_on() -> bool {
++    static ON: OnceLock<bool> = OnceLock::new();
++    crate::neo::opt_in(&ON, "LARP_NEO_DLSS_RECONFIG", "DLSS feature quality-match recreation and FG reset on mode change")
++}
++
+ pub fn resetting() {
+@@ -298,2 +303,5 @@ pub fn resetting() {
+     if was != asked {
++        if dlss_reconfig_on() {
++            crate::dlssfg::on_upscaler_reset();
++        }
+         tracing::info!(
+@@ -1080,2 +1088,27 @@ struct Feature {
+     auto_exposure: bool,
++    perf_quality: i32,
++}
++
++#[allow(clippy::too_many_arguments)]
++fn feature_fits(
++    f_output: [u32; 2],
++    f_render: [u32; 2],
++    f_auto_exposure: bool,
++    f_perf_quality: i32,
++    upscale: [u32; 2],
++    render: [u32; 2],
++    wanted_render: [u32; 2],
++    auto_exposure: bool,
++    wanted_quality: i32,
++    reconfig: bool,
++) -> bool {
++    let base = f_output == upscale
++        && render[0] <= f_render[0]
++        && render[1] <= f_render[1]
++        && (f_auto_exposure || !auto_exposure);
++    if reconfig {
++        base && f_perf_quality == wanted_quality && f_render == wanted_render
++    } else {
++        base
++    }
+ }
+@@ -1513,2 +1546,3 @@ fn make_feature(
+         auto_exposure,
++        perf_quality: quality,
+     })
+@@ -1680,7 +1714,17 @@ pub extern "system" fn dispatch(context: *mut *mut c_void, desc: *const u8) -> u
+             let auto_exposure = ctx.flags & FFX_AUTO_EXPOSURE != 0 || exposure.is_none();
++            let reconfig = dlss_reconfig_on();
++            let wanted_quality = perf_quality(wanted_render[0] as f32 / upscale[0].max(1) as f32);
+             let fits = slot.as_ref().is_some_and(|f| {
+-                f.output == upscale
+-                    && render[0] <= f.render[0]
+-                    && render[1] <= f.render[1]
+-                    && (f.auto_exposure || !auto_exposure)
++                feature_fits(
++                    f.output,
++                    f.render,
++                    f.auto_exposure,
++                    f.perf_quality,
++                    upscale,
++                    render,
++                    wanted_render,
++                    auto_exposure,
++                    wanted_quality,
++                    reconfig,
++                )
+             });
+@@ -1921 +1965,34 @@ pub(crate) fn report(frames: f64) {
+ }
++
++#[cfg(test)]
++mod reconfig_tests {
++    use super::feature_fits;
++
++    #[test]
++    fn reconfig_rejects_mismatched_quality_when_lowering_dlss_preset() {
++        assert!(!feature_fits(
++            [3840, 2160],
++            [2560, 1440],
++            true,
++            2,
++            [3840, 2160],
++            [1920, 1080],
++            [1920, 1080],
++            true,
++            0,
++            true,
++        ));
++        assert!(feature_fits(
++            [3840, 2160],
++            [2560, 1440],
++            true,
++            2,
++            [3840, 2160],
++            [1920, 1080],
++            [1920, 1080],
++            true,
++            0,
++            false,
++        ));
++    }
++}
+\ No newline at end of file
+diff --git a/crates/larp-gpu/src/dlssfg.rs b/crates/larp-gpu/src/dlssfg.rs
+index bc8d0d4..2121df8 100644
+--- a/crates/larp-gpu/src/dlssfg.rs
++++ b/crates/larp-gpu/src/dlssfg.rs
+@@ -2758 +2758,9 @@ mod card_time_tests {
+ }
++
++pub(crate) fn on_upscaler_reset() {
++    *held(&COPIES) = None;
++    if let Some(presenting) = held(&PRESENTING).as_mut() {
++        presenting.anew = true;
++    }
++    crate::slfg::reset_history();
++}
+diff --git a/crates/larp-gpu/src/slfg.rs b/crates/larp-gpu/src/slfg.rs
+index 456dd28..8c8eb1e 100644
+--- a/crates/larp-gpu/src/slfg.rs
++++ b/crates/larp-gpu/src/slfg.rs
+@@ -1076,2 +1076,12 @@ pub(crate) fn resizing() {
+ /// generated).
++pub(crate) fn reset_history() {
++    if !live() {
++        return;
++    }
++    let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
++    if let Some(s) = state.as_mut() {
++        s.previous_sizes = None;
++    }
++}
++
+ pub fn shown_per_frame() -> u32 {

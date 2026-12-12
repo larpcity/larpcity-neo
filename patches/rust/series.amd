@@ -17,5 +17,7 @@ common/0007-fg-missing-runtime-4191.patch
 common/0008-table-list-records-3844.patch
 
 # Neo own (Test 3.1): the blob writer and the warm manifest.
+common/0009-dlss-reconfig-cleanup.patch
+common/0010-pipeline-worker-pacing.patch
 common/0005-blob-writer-keeps-up.patch
 common/0006-manifest-runtime-vars.patch
