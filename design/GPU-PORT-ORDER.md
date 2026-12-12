@@ -163,3 +163,22 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `draw`'s diagnostics of `State::execute_indirect` (`gpu/draw_indirect.h`) and the helpers it shares with
+  the draws and dispatches (`gpu/draw_diag.h`, `src/gpu/draw_diag.cpp`, `src/gpu/draw_diag_win.cpp`): the
+  drops counted (`note_drop`, `note_why`), `note_based` and `split_report` (with `EXEMPT_ASKED`), the call of
+  `indirect::record_check`, `note_op` with `op_text`, `draw_bytes`, `cells_before`/`cells_after`,
+  `record_before`/`record_views` with `passrec::after`, and `note_views`/`view_keys` (the state's
+  `uav_views`). Built always and kept when `diagnostics()` (`LARP_DIAGNOSTICS`); pipeline, indirect,
+  capture, passrec and barriers go through `DrawHooks`' diagnostics entries, and so do draw.rs's own
+  `op_text` and `bytes_of`, for their port. Not here: `window_report` (the caller of `split_report`),
+  `trace`, and the draws' and dispatches' calls of the helpers. `refdiff_gpu_draw_indirect_diag` compares
+  them with draw.rs's items as they are.
+- `draw`'s diagnostics of `State::dispatch`, `dispatch_mesh`, `draw` and `draw_indexed` (`gpu/draw_dispatch.h`,
+  `gpu/draw_draw.h`), with `trace`, `reads`, `describe`, `FRAME`/`take_frame`, `dropped` (here
+  `mark_dropped`) and `list_dropped_roots` in `gpu/draw_diag.h`: the drops counted (`note_drop`,
+  `note_why_of`, a dropped dispatch's roots), `list::note_dispatch_x`, `note_op` with `op_text`,
+  `draw_bytes`, `cells_before`/`cells_after`, `record_before` with `passrec::after`, and `note_views`, on
+  the helpers of the `execute_indirect` port. Built always and kept when `diagnostics()`
+  (`LARP_DIAGNOSTICS`); pipeline, list, capture and shadow go through `DrawHooks`' diagnostics entries, and
+  the asks of the four templates are `DrawDiagCalls` (`DrawDiagNone` for stand-ins that do not look at
+  them). `refdiff_gpu_draw_dispatch_diag` compares them with draw.rs's items as they are.
