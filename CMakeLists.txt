@@ -44,6 +44,23 @@ if(MSVC)
   endforeach()
 endif()
 
+# Zydis/Zycore 4.1 publishes /wd4201 to consumers. Scope it to C and C++
+# here so MASM and other languages do not inherit a C-family compiler flag.
+if(MSVC)
+  foreach(_zy_target Zycore Zydis)
+    if(TARGET ${_zy_target})
+      foreach(_zy_property COMPILE_OPTIONS INTERFACE_COMPILE_OPTIONS)
+        get_target_property(_zy_options ${_zy_target} ${_zy_property})
+        if(_zy_options)
+          list(FILTER _zy_options EXCLUDE REGEX "^/wd4201$")
+          list(APPEND _zy_options "$<$<COMPILE_LANGUAGE:C,CXX>:/wd4201>")
+          set_property(TARGET ${_zy_target} PROPERTY ${_zy_property} "${_zy_options}")
+        endif()
+      endforeach()
+    endif()
+  endforeach()
+endif()
+
 # D3D12 Memory Allocator 3.3.0 (MIT, third_party/d3d12ma, as the release's larp-gpu builds it): the heaps of
 # gpu/texheap.h. Added before our warning flags, as Zydis; its namespace is renamed so that it links beside the
 # Rust layer's own copy of it.
@@ -66,6 +83,10 @@ if(MSVC)
   # folder it was linked in. (cmake/RustGpu.cmake does the same for the Rust layer.)
   add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/d1trimfile:${PROJECT_SOURCE_DIR}/>")
   add_link_options("$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:/PDBALTPATH:%_PDB%>")
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    # Keep clang-cl warnings visible, but don't promote existing MSVC warnings to errors.
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/WX->")
+  endif()
 else()
   add_compile_options(-Wall -Wextra -Werror -fno-rtti)
 endif()

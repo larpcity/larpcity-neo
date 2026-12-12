@@ -56,7 +56,7 @@ struct User {
   Kind kind = Inst;
   usize block = 0;
   usize index = 0;
-  friend constexpr bool operator==(const User&, const User&) = default;
+  [[maybe_unused]] friend constexpr bool operator==(const User&, const User&) = default;
 };
 
 struct Arg {

@@ -12,7 +12,11 @@
 
 // The label's arithmetic is the Rust's, operation by operation: no fused
 // multiply-add in its place.
+#if defined(__clang__)
+#pragma clang fp contract(off)
+#else
 #pragma fp_contract(off)
+#endif
 
 namespace larp::game::prompts {
 namespace {

@@ -7,7 +7,7 @@
 
 #if defined(_M_X64) || defined(__x86_64__)
 #include <immintrin.h>
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && !defined(__clang__)
 #define LARP_AVX2_TARGET
 #else
 #define LARP_AVX2_TARGET __attribute__((target("avx2")))

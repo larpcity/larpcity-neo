@@ -65,6 +65,9 @@ bool has_avx2() noexcept {
 }
 
 // Bit i set: byte i of the 32 at `a` equals byte i at `b`.
+#if defined(__clang__)
+__attribute__((target("avx2")))
+#endif
 u32 equal_mask(const u8* a, const u8* b) noexcept {
   const __m256i x = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(a));
   const __m256i y = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(b));

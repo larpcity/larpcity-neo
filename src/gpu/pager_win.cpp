@@ -510,7 +510,12 @@ void lower_budget() {
     // 64 bits, the budget asked for being below the title's.
     u64 high = 0, rem = 0;
     const u64 low = _umul128(categories[i][0], asked, &high);
+#if defined(__clang__)
+    const unsigned __int128 numerator = (static_cast<unsigned __int128>(high) << 64) | low;
+    categories[i][1] = static_cast<u64>(numerator / own) & ~u64{0xFFFF};
+#else
     categories[i][1] = _udiv128(high, low, own, &rem) & ~u64{0xFFFF};
+#endif
     write64(at, categories[i][1]);
   }
   write64(t.budget, asked);
