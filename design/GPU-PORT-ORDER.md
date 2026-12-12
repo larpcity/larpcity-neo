@@ -147,7 +147,7 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
   `heapfeed::fill(shadow, start, len, buffer)` and keeps its buffer objects' uploads in a
   `staging::Staging` of its own; `host.rs` fills `StagingHooks` and `HeapfeedHooks` (`host_copy_send` is
   `copy_send_refs` with `CopyClass::Heap`) and calls `take_for_send`, `send`, `trim_uploads` and `line`.
-  copystat.rs is built only with the `diagnostics` feature: nothing of it is ported.
+  copystat.rs is built only with the `diagnostics` feature (its bullet is below).
 - Next, in this order: the copies of `shadow`, then `draw.rs`
   (7,997: its `State` holds a `stage::Live` and reads tables through `stage::take`, `find`
   and `quick`) and `host.rs` (19,482: `HostList` is what `ListHooks`, `BarriersHooks` and
@@ -163,3 +163,23 @@ The largest cycle: 87 modules, 140953 of 144468 lines.
 - `reflex` (row 17pd): ported; NVAPI by interface number, Streamline's path through `PresentHooks`.
 - `ffx` (row 17pe): ported; `fsr`, `fsrfg`, `dlss`, `mvfg` and `dlssfg` are what is left of the
   frame-presentation group (with `slfg`, `sharpen` and the NIS assets `sharpen` uses).
+- `copystat` (`gpu/copystat.h`, `src/gpu/copystat.cpp`, `copystat_win.cpp`), diagnostics only: the counters
+  since the last line (`C`, `add`, `count`), the ranges copied whole, refreshed and compared, the waits for the
+  card by what ran, the timing run's commands and the bindings of the slowest programs (`where_wanted`,
+  `where_note`), the frame account by thread (`recorded`, `submission_begins`/`_ends`, `present_begins`,
+  `presented`), the title's fence events, and `log` with the other modules' reports in the Rust's order. Built
+  always and kept when `diagnostics()` (`LARP_DIAGNOSTICS`); the platform calls, `regions`' counts and log, and
+  each report `log` calls go through `CopystatHooks`. The memory line (`log_memory`, behind its hook) is the
+  next bullet's. `refdiff_gpu_copystat_diag` compares them with copystat.rs (its hash maps insertion-ordered, its
+  clock and Windows calls stand-ins).
+- `copystat`'s memory line (`log_memory`, the default of `CopystatHooks::log_memory`), diagnostics only: the
+  process's and the PC's memory, what the other modules hold (`shadow`'s copies and windows, `resource`'s census
+  and textures, `host`'s buffers and lists, `pipeline`'s shader table, `descriptor`'s views), the title textures'
+  kinds, the walk of the address space on a thread of its own with every sixth line (`detail::log_memory_map`),
+  and the allocation counting (`detail::own`, `big`, `big_blocks`, and `Counting<A>`). Nothing installs
+  `Counting` yet: the Rust makes it the `larp` binary's global allocator in diagnostics builds; here a
+  `LARP_DIAGNOSTICS` build's replaced `operator new`/`delete` (sized, and `_msize` for the unsized forms) would
+  call it around the CRT's allocator. The figures go through `CopystatHooks` (null: 0; `resource`'s and
+  `pipeline`'s own by default), as do the platform calls; `census`, `placed_filler_twins` and `regions::log_pool`
+  wait for those modules' diagnostics. `refdiff_gpu_copystat_memory_diag` compares them with copystat.rs (its
+  hash maps insertion-ordered, its clock, Windows calls and figures stand-ins).
