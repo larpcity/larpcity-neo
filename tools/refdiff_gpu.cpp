@@ -1771,6 +1771,8 @@ int gpu_pipeline_async_run(int argc, char** argv);
 int gpu_pipeline_ahead_run(int argc, char** argv);
 // tools/refdiff_gpu_indirect.cpp: indirect.rs's clamp; -1 where the mode is not its.
 int gpu_indirect_run(int argc, char** argv);
+// tools/refdiff_gpu_indirect_diag.cpp: indirect.rs's diagnostics; -1 where the mode is not its.
+int gpu_indirect_diag_run(int argc, char** argv);
 // tools/refdiff_gpu_draw.cpp: draw.rs; -1 where the mode is not its.
 int gpu_draw_run(int argc, char** argv);
 // tools/refdiff_gpu_draw_copies.cpp: draw.rs's host copies; -1 where the mode is not its.
@@ -1963,6 +1965,7 @@ int gpu_run(int argc, char** argv) {
   if (const int async_n8 = gpu_pipeline_async_run(argc, argv); async_n8 >= 0) return async_n8;
   if (const int ahead_n1 = gpu_pipeline_ahead_run(argc, argv); ahead_n1 >= 0) return ahead_n1;
   if (const int indirect_a1 = gpu_indirect_run(argc, argv); indirect_a1 >= 0) return indirect_a1;
+  if (const int indirect_diag = gpu_indirect_diag_run(argc, argv); indirect_diag >= 0) return indirect_diag;
   if (argc >= 3 && std::strcmp(argv[1], "gpu-leaves") == 0) return gpu_leaves_cases(std::strtoull(argv[2], nullptr, 10));
   if (argc >= 3 && std::strcmp(argv[1], "gpu-barriers") == 0)
     return gpu_barriers_cases(std::strtoull(argv[2], nullptr, 10));
