@@ -7,6 +7,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(LARP_TESTS "Build unit tests" ON)
+option(LARP_WARNINGS_AS_ERRORS "Treat C++ compiler warnings as errors" ON)
+set(LARP_RUST_TARGET_CPU "" CACHE STRING "Optional Rust GPU target CPU (for example znver5)")
 
 # Inlining (neo): CMake's RelWithDebInfo default, which the step build also passes, is /O2 /Ob1, so the
 # compiler inlines only functions declared inline: small accessors (a lock's constructor, an atomic load, a
@@ -58,7 +60,10 @@ endif()
 
 if(MSVC)
   # C++ only: MASM (loader/replay_thunk.asm) takes none of these.
-  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/W4;/WX;/permissive-;/Zc:__cplusplus;/Zc:preprocessor;/utf-8;/EHsc;/GR-;/wd4324>")
+  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/W4;/permissive-;/Zc:__cplusplus;/Zc:preprocessor;/utf-8;/EHsc;/GR-;/wd4324>")
+  if(LARP_WARNINGS_AS_ERRORS)
+    add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:/WX>")
+  endif()
   # 4324: padding from alignas, intended
   add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
   # No path of the build machine in what is built: `__FILE__`, `std::source_location` and `assert` name a file

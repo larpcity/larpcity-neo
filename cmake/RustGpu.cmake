@@ -256,6 +256,12 @@ path = \"${LARP_FFI_DIR}/src/lib.rs\""
     endforeach()
   endforeach()
   list(REMOVE_DUPLICATES larp_remaps)
+  if(NOT LARP_RUST_TARGET_CPU STREQUAL "")
+    if(NOT LARP_RUST_TARGET_CPU MATCHES "^[A-Za-z0-9_.-]+$")
+      message(FATAL_ERROR "LARP_RUST_TARGET_CPU must be a Rust CPU name")
+    endif()
+    list(APPEND larp_remaps "'-C'" "'target-cpu=${LARP_RUST_TARGET_CPU}'")
+  endif()
   list(JOIN larp_remaps ", " larp_remaps)
   set(LARP_FFI_RUSTFLAGS "build.rustflags=[${larp_remaps}]")
 
