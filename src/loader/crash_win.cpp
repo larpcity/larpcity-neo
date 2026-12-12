@@ -505,9 +505,64 @@ u8 frame_register_of(DWORD64 image, PRUNTIME_FUNCTION entry) noexcept {
 // The general register an unwind code numbers `n` (0 rax .. 15 r15).
 DWORD64* unwind_register(CONTEXT& context, u8 n) noexcept { return &gpr(context, n); }
 
+// The slots an unwind code of operation `op` takes, itself included.
+u8 code_slots(u8 op, u8 info) noexcept {
+  switch (op) {
+    case 1:  // UWOP_ALLOC_LARGE
+      return info == 0 ? 2 : 3;
+    case 4:  // UWOP_SAVE_NONVOL
+    case 6:  // UWOP_EPILOG (version 2)
+    case 8:  // UWOP_SAVE_XMM128
+      return 2;
+    case 5:  // UWOP_SAVE_NONVOL_FAR
+    case 7:  // UWOP_SPARE_CODE
+    case 9:  // UWOP_SAVE_XMM128_FAR
+      return 3;
+    default:  // push, small allocation, frame register, machine frame
+      return 1;
+  }
+}
+
+// Whether unwinding `entry` (of `image`) at `rip` pops a machine frame: one
+// of its codes is UWOP_PUSH_MACHFRAME (10) and applies at `rip`, that is
+// `rip` is past the prolog or past the code's own offset in it. Chained
+// information (UNW_FLAG_CHAININFO) is the function's earlier prolog, which
+// has run in full.
+bool machine_frame(DWORD64 image, PRUNTIME_FUNCTION entry, DWORD64 rip) noexcept {
+  const auto at = static_cast<u64>(rip - image - entry->BeginAddress);
+  bool chained = false;
+  for (int depth = 0; depth < 32; ++depth) {
+    const u8* info = reinterpret_cast<const u8*>(static_cast<uptr>(image) + entry->UnwindData);
+    const u8 count = info[2];
+    const u8* codes = info + 4;
+    for (u8 i = 0; i < count;) {
+      const u8 offset = codes[2 * i], op = codes[2 * i + 1] & 0x0F, op_info = codes[2 * i + 1] >> 4;
+      if (op == 10 && (chained || at >= info[1] || offset <= at)) return true;
+      i = static_cast<u8>(i + code_slots(op, op_info));
+    }
+    if (((info[0] >> 3) & UNW_FLAG_CHAININFO) == 0) return false;
+    // The chained entry follows the codes, their count rounded up to even.
+    entry = reinterpret_cast<PRUNTIME_FUNCTION>(const_cast<u8*>(codes + 2 * ((count + 1u) & ~1u)));
+    chained = true;
+  }
+  return false;
+}
+
 }  // namespace
 
-void unwind_into(const _CONTEXT& from, uptr low, uptr high, std::vector<u64>& frames) {
+namespace detail {
+
+bool pops_machine_frame(uptr address) noexcept {
+  DWORD64 image = 0;
+  const PRUNTIME_FUNCTION entry = RtlLookupFunctionEntry(address, &image, nullptr);
+  return entry != nullptr && machine_frame(image, entry, address);
+}
+
+}  // namespace detail
+
+void unwind_into(const _CONTEXT& from, uptr low, uptr high, std::vector<u64>& frames, u64* interrupted) {
+  static_assert(kMaxFrames <= 64, "a frame's bit of `interrupted` is 1 << its index");
+  if (interrupted != nullptr) *interrupted = 0;
   // RtlVirtualUnwind writes the context with 16-byte aligned stores: our
   // copy is aligned whatever the caller's was.
   alignas(16) CONTEXT context = from;
@@ -538,8 +593,12 @@ void unwind_into(const _CONTEXT& from, uptr low, uptr high, std::vector<u64>& fr
       }
       PVOID data = nullptr;
       DWORD64 frame = 0;
+      // Read before the unwind moves Rip: the frame under a machine frame
+      // is the instruction the system interrupted.
+      const bool popped = interrupted != nullptr && machine_frame(image, entry, context.Rip);
       // `entry` belongs to `image`; the context is our copy.
       RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, context.Rip, entry, &context, &data, &frame, nullptr);
+      if (popped && context.Rip != 0) *interrupted |= u64{1} << frames.size();
     }
     if (context.Rip == 0) break;
     frames.push_back(context.Rip);

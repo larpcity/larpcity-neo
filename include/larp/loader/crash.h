@@ -71,8 +71,13 @@ void report_unhandled(const _EXCEPTION_POINTERS* info);
 
 // unwind() for any thread of the process, its stack being low..high; pushes
 // no more than kMaxFrames, so it does not allocate when `frames` has that
-// capacity (another thread may be suspended holding the heap).
-void unwind_into(const _CONTEXT& context, uptr low, uptr high, std::vector<u64>& frames);
+// capacity (another thread may be suspended holding the heap). Bit i of
+// `interrupted`, when given, says frame i was reached through a machine
+// frame (an exception or APC the system dispatched): it holds the
+// instruction that was interrupted, not a return address. Frame 0 is always
+// the context's own instruction and its bit is never set.
+void unwind_into(const _CONTEXT& context, uptr low, uptr high, std::vector<u64>& frames,
+                 u64* interrupted = nullptr);
 
 // unwind_into() over a copy of a thread's stack: `copy` holds the bytes from
 // `context.Rsp` up (`len` of them, then zeros), taken while the thread was
@@ -134,6 +139,12 @@ bool emulate_amd_only(_EXCEPTION_POINTERS* info) noexcept;
 // The vectored handler itself (for tests): EXCEPTION_CONTINUE_SEARCH (0)
 // without a look when the pointers, the record or the context is null.
 long handler(_EXCEPTION_POINTERS* info);
+
+// Whether unwinding the function at `address` pops a machine frame
+// (UWOP_PUSH_MACHFRAME, as the system's user-mode dispatchers of exceptions
+// and APCs do), so that the frame under it is an interrupted instruction
+// rather than a return address. False for code without unwind data.
+[[nodiscard]] bool pops_machine_frame(uptr address) noexcept;
 
 // UTF-16 as UTF-8, lossy (for module and thread names).
 [[nodiscard]] std::string utf8(std::wstring_view wide);
